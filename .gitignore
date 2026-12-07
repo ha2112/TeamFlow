@@ -1,0 +1,22 @@
+# Agent instructions (kept local)
+CLAUDE.md
+
+# Build outputs (names from PLAN.md §4)
+*.o
+*.d
+/server/server
+/client/client
+/tools/rawclient
+/tests/test_frame
+/build/
+
+# Runtime data
+*.db
+*.db-journal
+*.log
+/storage/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
