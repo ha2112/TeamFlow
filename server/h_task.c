@@ -1,0 +1,316 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include "db.h"
+#include "handlers.h"
+#include "protocol.h"
+
+#define TASK_COLUMNS \
+    "id, project_id, title, description, assignee_id, status, start_date, due_date, version, created_at"
+
+// Adds a text column, or JSON null for SQL NULL.
+static void add_text_or_null(cJSON *o, const char *key, sqlite3_stmt *st, int col)
+{
+    if (sqlite3_column_type(st, col) == SQLITE_NULL)
+        cJSON_AddNullToObject(o, key);
+    else
+        cJSON_AddStringToObject(o, key, (const char *)sqlite3_column_text(st, col));
+}
+
+static cJSON *task_from_row(sqlite3_stmt *st)
+{
+    cJSON *t = cJSON_CreateObject();
+    cJSON_AddNumberToObject(t, "task_id", (double)sqlite3_column_int64(st, 0));
+    cJSON_AddNumberToObject(t, "project_id", (double)sqlite3_column_int64(st, 1));
+    cJSON_AddStringToObject(t, "title", (const char *)sqlite3_column_text(st, 2));
+    cJSON_AddStringToObject(t, "description", (const char *)sqlite3_column_text(st, 3));
+    if (sqlite3_column_type(st, 4) == SQLITE_NULL)
+        cJSON_AddNullToObject(t, "assignee_id");
+    else
+        cJSON_AddNumberToObject(t, "assignee_id", (double)sqlite3_column_int64(st, 4));
+    cJSON_AddStringToObject(t, "status", (const char *)sqlite3_column_text(st, 5));
+    add_text_or_null(t, "start_date", st, 6);
+    add_text_or_null(t, "due_date", st, 7);
+    cJSON_AddNumberToObject(t, "version", (double)sqlite3_column_int64(st, 8));
+    cJSON_AddStringToObject(t, "created_at", (const char *)sqlite3_column_text(st, 9));
+    return t;
+}
+
+// Loads a task, or sets NOT_FOUND.
+static cJSON *load_task(Req *r, long long task_id)
+{
+    sqlite3_stmt *st = db_prepare("SELECT " TASK_COLUMNS " FROM tasks WHERE id = ?", "i", task_id);
+    cJSON *t = NULL;
+    if (st && sqlite3_step(st) == SQLITE_ROW)
+        t = task_from_row(st);
+    sqlite3_finalize(st);
+    if (t == NULL)
+        req_error(r, TF_ERR_NOT_FOUND, "task %lld does not exist", task_id);
+    return t;
+}
+
+static long long json_long(const cJSON *o, const char *key)
+{
+    return (long long)cJSON_GetObjectItemCaseSensitive(o, key)->valuedouble;
+}
+
+static const char *json_text(const cJSON *o, const char *key) // NULL for JSON null
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : NULL;
+}
+
+// Assignee belongs to the project; start_date <= due_date (design slide 12).
+static int check_task_rules(Req *r, long long project_id, long long assignee, const char *start, const char *due)
+{
+    if (start && due && strcmp(start, due) > 0)
+        return req_error(r, TF_ERR_INVALID_REQUEST, "start_date must not be after due_date");
+    if (assignee == 0)
+        return 0;
+    sqlite3_stmt *st = db_prepare("SELECT COUNT(*) FROM memberships WHERE project_id = ? AND user_id = ?", "ii",
+                                  project_id, assignee);
+    int member = st && sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) > 0;
+    sqlite3_finalize(st);
+    return member ? 0 : req_error(r, TF_ERR_INVALID_REQUEST, "assignee %lld is not a project member", assignee);
+}
+
+// Pushes an event to all project members (the requester's connection is skipped by dispatch).
+static void push_to_project(Req *r, const char *type, long long project_id, cJSON *data)
+{
+    long long *members;
+    int n = project_member_ids(project_id, &members);
+    req_push(r, type, data, members, n);
+    free(members);
+}
+
+void h_create_task(Req *r)
+{
+    long long project_id, assignee = 0;
+    const char *title, *description = "", *start = NULL, *due = NULL;
+    if (req_long(r, "project_id", 1, &project_id) < 0 || req_string(r, "title", 1, TF_TITLE_MAX, 1, &title) < 0 ||
+        req_string(r, "description", 0, TF_DESCRIPTION_MAX, 0, &description) < 0 ||
+        req_date(r, "start_date", &start) < 0 || req_date(r, "due_date", &due) < 0)
+        return;
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(r->data, "assignee_id");
+    if (a && !cJSON_IsNull(a) && req_long(r, "assignee_id", 1, &assignee) < 0)
+        return;
+    if (req_begin(r) || require_member(r, project_id) < 0 || check_task_rules(r, project_id, assignee, start, due) < 0)
+        return;
+
+    char now[TF_TIMESTAMP_LEN + 1];
+    db_time(now, 0);
+    // An absent assignee binds 'i' 0, so pass it through NULLIF to store SQL NULL.
+    if (db_run("INSERT INTO tasks(project_id, title, description, assignee_id, start_date, due_date, created_at) "
+               "VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?)",
+               "ississs", project_id, title, description, assignee, start, due, now))
+    {
+        req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
+        return;
+    }
+    long long task_id = db_last_id();
+    cJSON *task = load_task(r, task_id);
+    if (task == NULL)
+        return;
+
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddNumberToObject(out, "task_id", (double)task_id);
+    cJSON_AddNumberToObject(out, "version", 1);
+    req_ok(r, out);
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON_AddNumberToObject(ev, "project_id", (double)project_id);
+    cJSON_AddItemToObject(ev, "task", task);
+    push_to_project(r, TF_EV_TASK_CREATED, project_id, ev);
+}
+
+// Loads the task, checks membership and the expected version (design slide 34).
+static cJSON *task_for_update(Req *r, long long task_id, long long expected)
+{
+    cJSON *task = load_task(r, task_id);
+    if (task == NULL)
+        return NULL;
+    if (require_member(r, json_long(task, "project_id")) < 0)
+    {
+        cJSON_Delete(task);
+        return NULL;
+    }
+    long long version = json_long(task, "version");
+    if (version != expected)
+    {
+        req_error(r, TF_ERR_VERSION_CONFLICT, "task is at version %lld, not %lld; reload it", version, expected);
+        cJSON_Delete(task);
+        return NULL;
+    }
+    return task;
+}
+
+void h_update_task(Req *r)
+{
+    long long task_id, expected;
+    const cJSON *patch = cJSON_GetObjectItemCaseSensitive(r->data, "patch");
+    if (req_long(r, "task_id", 1, &task_id) < 0 || req_long(r, "expected_version", 1, &expected) < 0)
+        return;
+    if (!cJSON_IsObject(patch) || patch->child == NULL)
+    {
+        req_error(r, TF_ERR_INVALID_REQUEST, "patch must be a non-empty object");
+        return;
+    }
+    // ASSUMPTION: status changes go through SET_TASK_STATUS only.
+    static const char *fields[] = {"title", "description", "assignee_id", "start_date", "due_date"};
+    for (const cJSON *f = patch->child; f; f = f->next)
+    {
+        int known = 0;
+        for (int i = 0; i < 5; i++)
+            known |= strcmp(f->string, fields[i]) == 0;
+        if (!known)
+        {
+            req_error(r, TF_ERR_INVALID_REQUEST, "patch cannot change %s", f->string);
+            return;
+        }
+    }
+
+    // Validate the patch fields with the same readers, pointed at the patch object.
+    const cJSON *saved = r->data;
+    r->data = patch;
+    const char *title = NULL, *description = NULL, *start = NULL, *due = NULL;
+    long long assignee = 0;
+    int has_title = req_string(r, "title", 1, TF_TITLE_MAX, 0, &title);
+    int has_desc = has_title < 0 ? -1 : req_string(r, "description", 0, TF_DESCRIPTION_MAX, 0, &description);
+    int has_start = has_desc < 0 ? -1 : req_date(r, "start_date", &start);
+    int has_due = has_start < 0 ? -1 : req_date(r, "due_date", &due);
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(patch, "assignee_id");
+    int has_assignee = a != NULL;
+    if (has_due >= 0 && a && !cJSON_IsNull(a) && req_long(r, "assignee_id", 1, &assignee) < 0)
+        has_due = -1;
+    r->data = saved;
+    if (has_due < 0 || req_begin(r))
+        return;
+
+    cJSON *task = task_for_update(r, task_id, expected);
+    if (task == NULL)
+        return;
+    long long project_id = json_long(task, "project_id");
+
+    // Fields not in the patch keep their stored values.
+    if (has_title == 0)
+        title = json_text(task, "title");
+    if (has_desc == 0)
+        description = json_text(task, "description");
+    if (has_start == 0)
+        start = json_text(task, "start_date");
+    if (has_due == 0)
+        due = json_text(task, "due_date");
+    if (!has_assignee)
+    {
+        const cJSON *old = cJSON_GetObjectItemCaseSensitive(task, "assignee_id");
+        assignee = cJSON_IsNumber(old) ? (long long)old->valuedouble : 0;
+    }
+    if (check_task_rules(r, project_id, assignee, start, due) < 0)
+    {
+        cJSON_Delete(task);
+        return;
+    }
+
+    // Compare and increment in one statement: no silent stale overwrite (design slide 30).
+    // Unchanged fields still point into task, so it is freed only after the UPDATE.
+    int rc = db_run("UPDATE tasks SET title = ?, description = ?, assignee_id = NULLIF(?, 0), start_date = ?, "
+                    "due_date = ?, version = version + 1 WHERE id = ? AND version = ?",
+                    "ssissii", title, description, assignee, start, due, task_id, expected);
+    cJSON_Delete(task);
+    if (rc)
+    {
+        req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
+        return;
+    }
+    task = load_task(r, task_id);
+    if (task == NULL)
+        return;
+
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddItemToObject(out, "task", cJSON_Duplicate(task, 1));
+    req_ok(r, out);
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON_AddNumberToObject(ev, "project_id", (double)project_id);
+    cJSON_AddNumberToObject(ev, "task_id", (double)task_id);
+    cJSON_AddItemToObject(ev, "task", task);
+    cJSON_AddNumberToObject(ev, "version", json_long(task, "version"));
+    push_to_project(r, TF_EV_TASK_UPDATED, project_id, ev);
+}
+
+void h_set_task_status(Req *r)
+{
+    long long task_id, expected;
+    const char *status;
+    if (req_long(r, "task_id", 1, &task_id) < 0 || req_long(r, "expected_version", 1, &expected) < 0 ||
+        req_string(r, "status", 1, 32, 1, &status) < 0)
+        return;
+    if (strcmp(status, TF_TASK_NOT_STARTED) && strcmp(status, TF_TASK_IN_PROGRESS) && strcmp(status, TF_TASK_COMPLETED))
+    {
+        req_error(r, TF_ERR_INVALID_STATUS, "status must be NOT_STARTED, IN_PROGRESS or COMPLETED");
+        return;
+    }
+    if (req_begin(r))
+        return;
+    cJSON *task = task_for_update(r, task_id, expected);
+    if (task == NULL)
+        return;
+    long long project_id = json_long(task, "project_id");
+    cJSON_Delete(task);
+
+    if (db_run("UPDATE tasks SET status = ?, version = version + 1 WHERE id = ? AND version = ?", "sii", status,
+               task_id, expected))
+    {
+        req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
+        return;
+    }
+
+    // Same payload for RES and EVENT, as on design slide 18 (EVENT adds project_id).
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddNumberToObject(out, "task_id", (double)task_id);
+    cJSON_AddStringToObject(out, "status", status);
+    cJSON_AddNumberToObject(out, "version", (double)(expected + 1));
+    req_ok(r, out);
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON_AddNumberToObject(ev, "project_id", (double)project_id);
+    cJSON_AddNumberToObject(ev, "task_id", (double)task_id);
+    cJSON_AddStringToObject(ev, "status", status);
+    cJSON_AddNumberToObject(ev, "version", (double)(expected + 1));
+    push_to_project(r, TF_EV_TASK_UPDATED, project_id, ev);
+}
+
+void h_get_tasks(Req *r)
+{
+    long long project_id;
+    if (req_long(r, "project_id", 1, &project_id) < 0 || req_begin(r) || require_member(r, project_id) < 0)
+        return;
+    sqlite3_stmt *st = db_prepare("SELECT " TASK_COLUMNS " FROM tasks WHERE project_id = ? ORDER BY id", "i",
+                                  project_id);
+    cJSON *list = cJSON_CreateArray();
+    while (st && sqlite3_step(st) == SQLITE_ROW)
+        cJSON_AddItemToArray(list, task_from_row(st));
+    sqlite3_finalize(st);
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddNumberToObject(out, "project_id", (double)project_id);
+    cJSON_AddItemToObject(out, "tasks", list);
+    req_ok(r, out);
+}
+
+void h_get_task(Req *r)
+{
+    long long task_id;
+    if (req_long(r, "task_id", 1, &task_id) < 0 || req_begin(r))
+        return;
+    cJSON *task = load_task(r, task_id);
+    if (task == NULL)
+        return;
+    if (require_member(r, json_long(task, "project_id")) < 0)
+    {
+        cJSON_Delete(task);
+        return;
+    }
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddItemToObject(out, "task", task);
+    req_ok(r, out);
+}

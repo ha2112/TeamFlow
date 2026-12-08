@@ -1,0 +1,35 @@
+// Request handlers. Each reads r->data and fills r with a result and EVENTs.
+#ifndef TF_HANDLERS_H
+#define TF_HANDLERS_H
+
+#include "request.h"
+
+// h_auth.c (design slide 21)
+void h_ping(Req *r);
+void h_register(Req *r);
+void h_login(Req *r);
+void h_logout(Req *r);
+
+// h_project.c (design slides 21, 22)
+void h_list_projects(Req *r);
+void h_get_project(Req *r);
+void h_get_project_members(Req *r);
+void h_create_project(Req *r);
+void h_invite_member(Req *r);
+void h_list_invitations(Req *r);
+void h_respond_invite(Req *r);
+
+// h_task.c (design slides 23, 34)
+void h_create_task(Req *r);
+void h_update_task(Req *r);
+void h_set_task_status(Req *r);
+void h_get_tasks(Req *r);
+void h_get_task(Req *r);
+
+// Shared by project and task handlers; caller holds the transaction.
+// 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
+int require_member(Req *r, long long project_id);
+// Fills ids with the members of a project; returns count (or -1). Caller frees *ids.
+int project_member_ids(long long project_id, long long **ids);
+
+#endif

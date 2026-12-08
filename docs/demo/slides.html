@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeamFlow - Progress Demo</title>
+<style>
+  /* Same page size as the design deck (960 x 540 pt); 960px layout scaled by 4/3 to fill it. */
+  @page { size: 960pt 540pt; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  html { zoom: 1.3333333; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #1f2937; }
+
+  .slide {
+    position: relative; width: 960px; height: 540px; overflow: hidden;
+    page-break-after: always; break-after: page;
+    background: url("assets/slide-bg.png") no-repeat 0 0 / 960px 540px;
+    padding: 72px 40px 50px 40px;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  .slide > h1 {
+    position: absolute; top: 0; left: 0; margin: 0; padding: 0 24px;
+    height: 54px; line-height: 54px; color: #fff; font-size: 26px; font-weight: bold;
+  }
+  .num { position: absolute; right: 40px; bottom: 14px; font-size: 12px; color: #4b5563; }
+  h2 { margin: 0 0 12px; font-size: 21px; color: #111827; }
+  p, li { font-size: 16px; line-height: 1.45; }
+  ul { margin: 6px 0; padding-left: 22px; }
+  .note { font-size: 13px; color: #4b5563; text-align: center; margin-top: 10px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { background: #0b3a6e; color: #fff; text-align: left; padding: 7px 10px; }
+  td { padding: 7px 10px; border-bottom: 1px solid #d1d5db; vertical-align: top; }
+  .done { color: #047857; font-weight: bold; }
+  .doing { color: #b45309; font-weight: bold; }
+  .plan { color: #6b7280; }
+
+  .cols { display: flex; gap: 16px; }
+  .cols > div { flex: 1; min-width: 0; }
+  .label { font-size: 13px; font-weight: bold; color: #0b3a6e; margin: 0 0 4px; }
+  pre.console {
+    margin: 0; padding: 8px 10px; background: #0f172a; color: #e2e8f0;
+    font: 12.5px/1.4 Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+    border-radius: 4px;
+  }
+  .tight pre.console { font-size: 11px; } /* slides with the most console lines */
+  .placeholder {
+    border: 2px dashed #b45309; background: #fffbeb; color: #92400e; border-radius: 6px;
+    padding: 14px; font-size: 14px; height: 150px;
+  }
+  .tag { display: inline-block; background: #b45309; color: #fff; font-size: 12px;
+         font-weight: bold; padding: 2px 8px; border-radius: 3px; margin-bottom: 10px; }
+
+  /* Server design boxes */
+  .flow { display: flex; align-items: center; gap: 0; margin: 14px 0 18px; }
+  .box { border: 2px solid #0b3a6e; border-radius: 6px; padding: 10px; font-size: 14px;
+         text-align: center; width: 160px; background: #eff6ff; }
+  .box b { display: block; color: #0b3a6e; margin-bottom: 4px; }
+  .line { flex: 1; height: 2px; background: #0b3a6e; position: relative; min-width: 18px; }
+  .line::after { content: ""; position: absolute; right: -1px; top: -5px;
+                 border-left: 9px solid #0b3a6e; border-top: 6px solid transparent;
+                 border-bottom: 6px solid transparent; }
+
+  /* Title slide */
+  .title { text-align: center; padding-top: 110px; }
+  .title .big { font-size: 34px; font-weight: bold; color: #0b3a6e; margin: 0; }
+  .title .sub { font-size: 24px; margin: 10px 0 28px; }
+  .title .course { font-size: 18px; color: #4b5563; }
+  .title .team { font-size: 17px; margin-top: 34px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<!-- 2. Title -->
+<section class="slide">
+  <div class="title">
+    <p class="big">Online Task Management System</p>
+    <p class="sub">Progress Demo</p>
+    <p class="course">IT4062 - Network Programming</p>
+    <div class="team">
+      Group Member:<br>
+      Trịnh Hồng Anh: 20235896<br>
+      Phạm Đức Cường: 20235904
+    </div>
+  </div>
+  <span class="num">2</span>
+</section>
+
+<!-- 3. Overview -->
+<section class="slide">
+  <h1>Overview</h1>
+  <ul style="margin-top:20px">
+    <li style="font-size:20px;margin-bottom:14px">I. Progress status</li>
+    <li style="font-size:20px;margin-bottom:14px">II. Printing every message and server design</li>
+    <li style="font-size:20px;margin-bottom:14px">III. Demo: protocol foundation (M1)</li>
+    <li style="font-size:20px;margin-bottom:14px">IV. Demo: accounts, projects and tasks (M2)</li>
+    <li style="font-size:20px;margin-bottom:14px">V. Video calls with WebRTC</li>
+    <li style="font-size:20px;margin-bottom:14px">VI. Next steps</li>
+  </ul>
+  <span class="num">3</span>
+</section>
+
+<!-- 4. Progress -->
+<section class="slide">
+  <h1>I. Progress status</h1>
+  <h2>Milestones</h2>
+  <table>
+    <tr><th style="width:26%">Milestone</th><th>Content</th><th style="width:26%">Status</th></tr>
+    <tr><td>M0 Contract and skeleton</td><td>Protocol constants, database schema, build</td><td class="done">Done</td></tr>
+    <tr><td>M1 Networking foundation</td><td>Framing, multithreaded server, message printing and log, PING</td><td class="done">Done, all 49 automated checks pass</td></tr>
+    <tr><td>M2 Core workflow</td><td>Accounts, projects, invitations, tasks</td><td class="done">Done, 54 new checks pass</td></tr>
+    <tr><td>M3 Collaboration</td><td>Chat, comments, files, Gantt chart</td><td class="plan">Planned</td></tr>
+    <tr><td>M4 Integration</td><td>Video calls with WebRTC, reconnect, TLS</td><td class="plan">Planned</td></tr>
+  </table>
+  <p class="note">Language: C (POSIX sockets, pthreads). Storage: SQLite. Client: terminal program.</p>
+  <span class="num">4</span>
+</section>
+
+<!-- 5. Printing rule -->
+<section class="slide">
+  <h1>II. Printing every message</h1>
+  <h2>Requirement</h2>
+  <p>Print every message sent and received between client and server: right before sending and right after
+     receiving, exactly as it is, with no cutting or editing.</p>
+  <h2 style="margin-top:16px">How we do it</h2>
+  <ul>
+    <li>One shared function prints frames for both the client and the server.</li>
+    <li><b>SEND</b> is printed after the frame is built, before the bytes go to send().</li>
+    <li><b>RECV</b> is printed as soon as a whole frame is cut from the buffer, before parsing.</li>
+    <li>The 4-byte length header is binary, so it is shown as len=; the JSON is printed byte for byte.</li>
+  </ul>
+  <pre class="console" style="margin-top:12px">[SEND fd=7 len=45] {"kind":"REQ","id":1,"type":"PING","data":{}}</pre>
+  <span class="num">5</span>
+</section>
+
+<!-- 6. Server design -->
+<section class="slide">
+  <h1>II. Server design implemented</h1>
+  <h2>Accept loop with select() and a bounded thread pool</h2>
+  <div class="flow">
+    <div class="box"><b>Clients</b>TCP connections</div>
+    <div class="line"></div>
+    <div class="box"><b>I/O thread</b>accept and select(), cuts frames by length</div>
+    <div class="line"></div>
+    <div class="box"><b>Job queue</b>bounded, answers BUSY when full</div>
+    <div class="line"></div>
+    <div class="box"><b>Worker pool</b>fixed number of threads handle requests</div>
+  </div>
+  <ul>
+    <li>One request in flight per connection, so each client is answered in order.</li>
+    <li>One send lock per connection, so two threads never mix bytes on one socket.</li>
+    <li>A connection is closed and freed only after the last thread using it is done.</li>
+    <li>Log file records every message and connection event with a time stamp.</li>
+  </ul>
+  <span class="num">6</span>
+</section>
+
+<!-- 7. Demo 1 -->
+<section class="slide">
+  <h1>III. Demo 1 - PING round trip</h1>
+  <div class="cols">
+    <div><p class="label">Client console</p><pre class="console">{{client:ping-client.txt}}</pre></div>
+    <div><p class="label">Server console</p><pre class="console">{{all:ping-server.txt}}</pre></div>
+  </div>
+  <p class="note">The bytes after [SEND] on one side are the same as the bytes after [RECV] on the other side.</p>
+  <span class="num">7</span>
+</section>
+
+<!-- 8. Demo 2 -->
+<section class="slide">
+  <h1>III. Demo 2 - TCP framing</h1>
+  <div class="cols">
+    <div><p class="label">Client console</p><pre class="console">{{client:framing-client.txt}}</pre></div>
+    <div><p class="label">Server console</p><pre class="console">{{all:framing-server.txt}}</pre></div>
+  </div>
+  <p class="note">Request 2 is sent one byte at a time. Request 3 is sent twice in a single send().
+     The server cuts frames by the length header, not by recv() calls.</p>
+  <span class="num">8</span>
+</section>
+
+<!-- 9. Demo 3 -->
+<section class="slide">
+  <h1>III. Demo 3 - Errors that keep the connection</h1>
+  <p class="label">Client console</p>
+  <pre class="console">{{client:keep-client.txt}}</pre>
+  <table style="margin-top:14px">
+    <tr><th style="width:12%">Request</th><th style="width:30%">Problem</th><th>Answer</th></tr>
+    <tr><td>id 4</td><td>Type NOPE does not exist</td><td>RES ERROR UNKNOWN_TYPE</td></tr>
+    <tr><td>id 5</td><td>Field data is missing</td><td>RES ERROR INVALID_REQUEST</td></tr>
+    <tr><td>id 6</td><td>Normal PING after the errors</td><td>RES OK: the connection is still open</td></tr>
+  </table>
+  <span class="num">9</span>
+</section>
+
+<!-- 10. Demo 4 -->
+<section class="slide">
+  <h1>III. Demo 4 - Errors that close the connection</h1>
+  <div class="cols">
+    <div>
+      <p class="label">Client A: frame is not JSON</p><pre class="console">{{client:close-client.txt}}</pre>
+      <p class="label" style="margin-top:10px">Client B: length header says 300000 bytes</p><pre class="console">{{client:close2-client.txt}}</pre>
+    </div>
+    <div><p class="label">Server console</p><pre class="console">{{all:close-server.txt}}</pre></div>
+  </div>
+  <p class="note">The message boundary cannot be trusted, so the server sends a PROTOCOL_ERROR event and closes
+     (design slide 31). A length above 256 KiB is rejected before reading the body.</p>
+  <span class="num">10</span>
+</section>
+
+<!-- 11. Demo 5 -->
+<section class="slide tight">
+  <h1>III. Demo 5 - Bounded worker pool</h1>
+  <p style="margin:0 0 8px">Server started with 1 worker, a queue of 1 job and 300 ms per job. Three clients send PING at the same time.</p>
+  <div class="cols">
+    <div>
+      <p class="label">Client 1</p><pre class="console">{{client:busy1-client.txt}}</pre>
+      <p class="label" style="margin-top:6px">Client 2</p><pre class="console">{{client:busy2-client.txt}}</pre>
+      <p class="label" style="margin-top:6px">Client 3</p><pre class="console">{{client:busy3-client.txt}}</pre>
+    </div>
+    <div><p class="label">Server console</p><pre class="console">{{all:busy-server.txt}}</pre></div>
+  </div>
+  <p class="note">One job runs, one waits in the queue, the third request gets BUSY at once instead of waiting.</p>
+  <span class="num">11</span>
+</section>
+
+<!-- 12. M2: auth -->
+<section class="slide">
+  <h1>IV. Demo 6 - Register and login</h1>
+  <p class="label">Client console</p>
+  <pre class="console">{{client:auth-client.txt}}</pre>
+  <table style="margin-top:14px">
+    <tr><th style="width:12%">Request</th><th style="width:40%">What it tries</th><th>Answer</th></tr>
+    <tr><td>id 1</td><td>LIST_PROJECTS before login</td><td>RES ERROR NOT_LOGGED_IN</td></tr>
+    <tr><td>id 2, 3</td><td>REGISTER alice twice</td><td>RES OK user_id 1, then USERNAME_TAKEN</td></tr>
+    <tr><td>id 4, 5</td><td>LOGIN with a wrong, then the right password</td><td>INVALID_CREDENTIALS, then RES OK</td></tr>
+  </table>
+  <p class="note">Passwords are stored as PBKDF2-SHA256 hashes. The console shows them raw; the log file hides them.</p>
+  <span class="num">12</span>
+</section>
+
+<!-- 13. M2: projects -->
+<section class="slide tight">
+  <h1>IV. Demo 7 - Project and invitation</h1>
+  <div class="cols">
+    <div><p class="label">Client A (alice, owner)</p><pre class="console">{{client:project-alice-client.txt}}</pre></div>
+    <div><p class="label">Client B (bob)</p><pre class="console">{{client:project-bob-client.txt}}</pre></div>
+  </div>
+  <ul style="margin-top:10px">
+    <li>A creates the project and invites B. B gets EVENT INVITATION_CREATED without asking.</li>
+    <li>B accepts. A gets EVENT MEMBER_JOINED. B is not the owner, so B's invite gets PERMISSION_DENIED.</li>
+  </ul>
+  <span class="num">13</span>
+</section>
+
+<!-- 14. M2: tasks -->
+<section class="slide tight">
+  <h1>IV. Demo 8 - Tasks and push events</h1>
+  <div class="cols">
+    <div><p class="label">Client A (alice)</p><pre class="console">{{client:tasks-alice-client.txt}}</pre></div>
+    <div><p class="label">Client B (bob)</p><pre class="console">{{client:tasks-bob-client.txt}}</pre></div>
+  </div>
+  <ul style="margin-top:10px">
+    <li>A creates a task for B. B gets EVENT TASK_CREATED. B moves it to IN_PROGRESS, version 2. A gets TASK_UPDATED.</li>
+    <li>A then sends the old version 1, so the server answers VERSION_CONFLICT instead of losing B's change.</li>
+  </ul>
+  <span class="num">14</span>
+</section>
+
+<!-- 15. M2: server view -->
+<section class="slide tight">
+  <h1>IV. Demo 8 - Server console</h1>
+  <pre class="console">{{from:conn#4:tasks-server.txt}}</pre>
+  <p class="note">Order for every change: save in the database, then RES to the sender, then EVENT to the other members.</p>
+  <span class="num">15</span>
+</section>
+
+<!-- 16. Tests -->
+<section class="slide">
+  <h1>IV. Automated test results</h1>
+  <h2>make test: 103 of 103 checks pass</h2>
+  <table>
+    <tr><th style="width:22%">Test</th><th style="width:10%">Checks</th><th>What it covers</th></tr>
+    <tr><td>Database schema</td><td>11</td><td>Assignee must be a project member, start date not after due date, valid status, no duplicates</td></tr>
+    <tr><td>Frame decoder</td><td>15</td><td>Split header and body, two frames in one buffer, one byte at a time, bad lengths, printed bytes unchanged</td></tr>
+    <tr><td>Network</td><td>23</td><td>Real server and clients: demos 1 to 5, 2000 PING in a row, killed client, PING after 30 s idle</td></tr>
+    <tr><td>Core workflow</td><td>54</td><td>Three clients at once: accounts, projects, invitations, tasks, push events, version conflicts, repeated operation_id, log hides passwords</td></tr>
+  </table>
+  <ul style="margin-top:14px">
+    <li>The same operation_id sent twice gives the same answer and saves only one row.</li>
+    <li>Every error code in demos 6 to 8 is also checked by the tests.</li>
+  </ul>
+  <span class="num">16</span>
+</section>
+
+<!-- 17. WebRTC: decision -->
+<section class="slide">
+  <h1>V. Video calls with WebRTC</h1>
+  <h2>Decision: WebRTC with an SFU (design slides 9 and 10)</h2>
+  <p class="label">Control path: our TCP protocol, every message printed</p>
+  <div class="flow" style="margin:6px 0 14px">
+    <div class="box"><b>Client</b>terminal app</div>
+    <div class="line"></div>
+    <div class="box"><b>App server</b>checks membership, relays offer, answer and ICE</div>
+    <div class="line"></div>
+    <div class="box"><b>SFU adapter</b>creates the room, adds each user</div>
+  </div>
+  <p class="label">Media path: WebRTC, outside the JSON channel</p>
+  <div class="flow" style="margin:6px 0 14px">
+    <div class="box"><b>Media helper</b>camera and video window</div>
+    <div class="line"></div>
+    <div class="box"><b>WebRTC SFU</b>receives each stream, forwards it</div>
+    <div class="line"></div>
+    <div class="box"><b>Other members</b>see and hear the call</div>
+  </div>
+  <p class="note">Media uses DTLS-SRTP over UDP. A STUN or TURN server helps clients behind NAT. Video never travels in our JSON frames.</p>
+  <span class="num">17</span>
+</section>
+
+<!-- 18. WebRTC: call flow -->
+<section class="slide">
+  <h1>V. WebRTC call flow</h1>
+  <h2>Messages on the main TCP connection (design slides 28 and 29)</h2>
+  <table>
+    <tr><th style="width:6%">Step</th><th style="width:30%">Request</th><th>Answer and events</th></tr>
+    <tr><td>1</td><td>A: CREATE_CALL</td><td>RES call_id, pc_id, ice_servers. Members get EVENT CALL_STARTED</td></tr>
+    <tr><td>2</td><td>B: JOIN_CALL</td><td>RES call_id, pc_id, ice_servers. B is CONNECTING</td></tr>
+    <tr><td>3</td><td>RTC_DESCRIPTION (offer)</td><td>RES OK. The answer comes back as EVENT RTC_DESCRIPTION</td></tr>
+    <tr><td>4</td><td>ICE_CANDIDATE, both ways</td><td>RES OK. Remote candidates come as EVENT ICE_CANDIDATE</td></tr>
+    <tr><td>5</td><td>Media connects to the SFU</td><td>Members get EVENT PARTICIPANT_JOINED</td></tr>
+    <tr><td>6</td><td>LEAVE_CALL or END_CALL</td><td>EVENT PARTICIPANT_LEFT or CALL_ENDED</td></tr>
+  </table>
+  <ul style="margin-top:12px">
+    <li>RES OK for signaling means accepted, not connected. An SFU failure must never give success.</li>
+    <li>Only RTC_DESCRIPTION may be larger than 64 KiB (up to 256 KiB), because an SDP can be long.</li>
+  </ul>
+  <span class="num">18</span>
+</section>
+
+<!-- 19. WebRTC: plan -->
+<section class="slide">
+  <h1>V. WebRTC plan</h1>
+  <table>
+    <tr><th style="width:24%">Part</th><th>Plan</th><th style="width:18%">Status</th></tr>
+    <tr><td>SFU</td><td>Janus VideoRoom, an SFU written in C</td><td class="doing">To confirm</td></tr>
+    <tr><td>Client media</td><td>Small C helper started by the client, using GStreamer webrtcbin</td><td class="doing">To confirm</td></tr>
+    <tr><td>Signaling</td><td>Already in the protocol: limits and message names are in the code</td><td class="done">Ready</td></tr>
+    <tr><td>Server</td><td>Call handlers, SFU adapter, relay of offer, answer and ICE</td><td class="plan">M4</td></tr>
+    <tr><td>Client</td><td>call, join, leave commands; starts and stops the media helper</td><td class="plan">M4</td></tr>
+  </table>
+  <h2 style="margin-top:18px">First step: a test run</h2>
+  <p>Two laptops join one SFU room and see each other's video, before the M4 work starts.
+     It is the riskiest part, so we try it early.</p>
+  <span class="num">19</span>
+</section>
+
+<!-- 20. Next steps -->
+<section class="slide">
+  <h1>VI. Next steps</h1>
+  <ul style="margin-top:20px">
+    <li style="font-size:19px;margin-bottom:14px"><b>M3</b>: project chat, task comments, file upload and download on a second socket, Gantt chart.</li>
+    <li style="font-size:19px;margin-bottom:14px"><b>WebRTC test run</b>: choose the SFU and the media library, then show video between two laptops.</li>
+    <li style="font-size:19px;margin-bottom:14px"><b>M4</b>: video calls with WebRTC, reconnect after a lost connection, TLS.</li>
+    <li style="font-size:19px;margin-bottom:14px"><b>M5</b>: full demo from a clean database, on the demo machines.</li>
+  </ul>
+  <span class="num">20</span>
+</section>
+
+<!-- 21. End -->
+<section class="slide">
+  <div class="title" style="padding-top:190px"><p class="big">Thank you!</p></div>
+  <span class="num">21</span>
+</section>
+
+</body>
+</html>

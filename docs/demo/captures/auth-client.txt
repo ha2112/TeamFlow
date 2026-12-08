@@ -1,0 +1,10 @@
+[SEND fd=3 len=54] {"kind":"REQ","id":1,"type":"LIST_PROJECTS","data":{}}
+[SEND fd=3 len=91] {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=3 len=91] {"kind":"REQ","id":3,"type":"REGISTER","data":{"username":"alice","password":"otherpass1"}}
+[SEND fd=3 len=88] {"kind":"REQ","id":4,"type":"LOGIN","data":{"username":"alice","password":"wrongpass1"}}
+[SEND fd=3 len=88] {"kind":"REQ","id":5,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[RECV fd=3 len=96] {"kind":"RES","id":1,"status":"ERROR","error":{"code":"NOT_LOGGED_IN","message":"log in first"}}
+[RECV fd=3 len=56] {"kind":"RES","id":2,"status":"OK","data":{"user_id":1}}
+[RECV fd=3 len=108] {"kind":"RES","id":3,"status":"ERROR","error":{"code":"USERNAME_TAKEN","message":"username already exists"}}
+[RECV fd=3 len=118] {"kind":"RES","id":4,"status":"ERROR","error":{"code":"INVALID_CREDENTIALS","message":"invalid username or password"}}
+[RECV fd=3 len=75] {"kind":"RES","id":5,"status":"OK","data":{"user_id":1,"username":"alice"}}

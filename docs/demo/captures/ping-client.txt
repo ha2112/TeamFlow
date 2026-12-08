@@ -1,0 +1,14 @@
+Connected to 127.0.0.1:3000
+Commands:
+  register <username> <password>     login <username> <password>     logout
+  projects                           project <project_id>            members <project_id>
+  newproject <name>                  invite <project_id> <user_id>
+  invites [PENDING|ACCEPTED|DECLINED]  accept <invitation_id>        decline <invitation_id>
+  tasks <project_id>                 task <task_id>
+  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)
+  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]
+  edit <task_id> <title|description|assignee|start|due> <value|->
+  ping   help   quit
+[SEND fd=3 len=45] {"kind":"REQ","id":1,"type":"PING","data":{}}
+[RECV fd=3 len=81] {"kind":"RES","id":1,"status":"OK","data":{"server_time":"2026-12-08T09:07:28Z"}}
+   PING #1 OK {"server_time":"2026-12-08T09:07:28Z"}

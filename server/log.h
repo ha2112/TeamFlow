@@ -6,7 +6,7 @@
 
 int log_open(const char *path);
 void log_line(const char *fmt, ...);
-// TODO(M2): redact credentials here (design slide 21); the console copy stays raw.
+// Passwords are replaced by "***" in the log file (design slide 21); the console copy stays raw.
 void log_frame(const char *direction, unsigned long conn_id, const char *body, size_t len);
 
 #endif

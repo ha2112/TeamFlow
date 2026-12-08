@@ -17,6 +17,7 @@ typedef struct Conn
     atomic_int refs;    // I/O table + each queued/running job; fd closed at 0
     atomic_int busy;    // a job for this connection is queued or running
     atomic_int closing; // a worker or failed send asked the I/O thread to drop it
+    atomic_llong user_id; // 0 = GUEST, else the logged-in user (design slide 33)
     pthread_mutex_t send_mutex; // one writer at a time: header + body never interleave
     FrameBuf rbuf;      // I/O thread only
 } Conn;

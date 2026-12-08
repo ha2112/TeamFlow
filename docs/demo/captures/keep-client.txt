@@ -1,0 +1,6 @@
+[SEND fd=3 len=45] {"kind":"REQ","id":4,"type":"NOPE","data":{}}
+[SEND fd=3 len=35] {"kind":"REQ","id":5,"type":"PING"}
+[SEND fd=3 len=45] {"kind":"REQ","id":6,"type":"PING","data":{}}
+[RECV fd=3 len=99] {"kind":"RES","id":4,"status":"ERROR","error":{"code":"UNKNOWN_TYPE","message":"unsupported type"}}
+[RECV fd=3 len=126] {"kind":"RES","id":5,"status":"ERROR","error":{"code":"INVALID_REQUEST","message":"type must be a string and data an object"}}
+[RECV fd=3 len=81] {"kind":"RES","id":6,"status":"OK","data":{"server_time":"2026-12-08T09:07:30Z"}}

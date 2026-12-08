@@ -25,7 +25,7 @@ raw() { "$ROOT/tools/rawclient" -p "$PORT" -t "$2" > "$W/$1.out" 2>&1; }
 # Counts lines in a file that contain a fixed string.
 count() { grep -cF -- "$2" "$W/$1.out"; }
 
-"$ROOT/server/server" -p "$PORT" -l "$W/server.log" > "$W/server.out" 2>&1 &
+"$ROOT/server/server" -p "$PORT" -D "$W/tf.db" -l "$W/server.log" > "$W/server.out" 2>&1 &
 SERVER_PID=$!
 sleep 0.5
 
@@ -111,7 +111,7 @@ check "client quit is not reported as a disconnect" [ "$(count client 'Server di
 check "log has RECV and SEND lines" sh -c "grep -q ' RECV conn#' '$W/server.log' && grep -q ' SEND conn#' '$W/server.log'"
 
 # 11. Pool 1 worker + queue 1 + slow jobs: extra requests get BUSY
-"$ROOT/server/server" -p "$BUSY_PORT" -w 1 -q 1 -d 300 -l "$W/busy.log" > "$W/busy.out" 2>&1 &
+"$ROOT/server/server" -p "$BUSY_PORT" -w 1 -q 1 -d 300 -D "$W/busy.db" -l "$W/busy.log" > "$W/busy.out" 2>&1 &
 BUSY_PID=$!
 sleep 0.5
 PIDS=""

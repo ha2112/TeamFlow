@@ -1,0 +1,6 @@
+[SEND fd=3 len=45] {"kind":"REQ","id":2,"type":"PING","data":{}}
+[RECV fd=3 len=81] {"kind":"RES","id":2,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}
+[SEND fd=3 len=45] {"kind":"REQ","id":3,"type":"PING","data":{}}
+[SEND fd=3 len=45] {"kind":"REQ","id":3,"type":"PING","data":{}}
+[RECV fd=3 len=81] {"kind":"RES","id":3,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}
+[RECV fd=3 len=81] {"kind":"RES","id":3,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}

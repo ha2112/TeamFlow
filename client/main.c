@@ -97,6 +97,60 @@ static long long send_request(const char *type, cJSON *data)
     return id;
 }
 
+// ---- Task version cache ------------------------------------------------------
+// SET_TASK_STATUS / UPDATE_TASK need expected_version; keep the newest version seen
+// in any RES or EVENT, merging only newer ones (design slide 25).
+#define MAX_TASKS 256
+static struct
+{
+    long long task_id, version;
+} versions[MAX_TASKS];
+static int nversions;
+static pthread_mutex_t versions_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void remember_version(long long task_id, long long version)
+{
+    pthread_mutex_lock(&versions_mutex);
+    int i;
+    for (i = 0; i < nversions && versions[i].task_id != task_id; i++)
+        ;
+    if (i == nversions && nversions < MAX_TASKS)
+    {
+        versions[nversions].task_id = task_id;
+        versions[nversions++].version = 0;
+    }
+    if (i < MAX_TASKS && version > versions[i].version)
+        versions[i].version = version;
+    pthread_mutex_unlock(&versions_mutex);
+}
+
+static long long known_version(long long task_id)
+{
+    long long v = 0;
+    pthread_mutex_lock(&versions_mutex);
+    for (int i = 0; i < nversions; i++)
+        if (versions[i].task_id == task_id)
+            v = versions[i].version;
+    pthread_mutex_unlock(&versions_mutex);
+    return v;
+}
+
+// Looks for {task_id, version} pairs in data, data.task and data.tasks[].
+static void cache_versions(const cJSON *data)
+{
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(data, "task_id");
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(data, "version");
+    if (cJSON_IsNumber(id) && cJSON_IsNumber(v))
+        remember_version((long long)id->valuedouble, (long long)v->valuedouble);
+    const cJSON *task = cJSON_GetObjectItemCaseSensitive(data, "task");
+    if (cJSON_IsObject(task))
+        cache_versions(task);
+    const cJSON *tasks = cJSON_GetObjectItemCaseSensitive(data, "tasks");
+    const cJSON *t;
+    cJSON_ArrayForEach(t, tasks)
+        cache_versions(t);
+}
+
 // One readable line after the raw [RECV] print.
 static void show(const char *body, uint32_t len)
 {
@@ -119,7 +173,9 @@ static void show(const char *body, uint32_t len)
             printf("   reply to unknown request #%lld\n", rid);
         else if (cJSON_IsString(status) && strcmp(status->valuestring, TF_STATUS_OK) == 0)
         {
-            char *data = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA));
+            const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
+            cache_versions(d);
+            char *data = cJSON_PrintUnformatted(d);
             printf("   %s #%lld OK %s\n", type, rid, data ? data : "");
             cJSON_free(data);
         }
@@ -135,7 +191,11 @@ static void show(const char *body, uint32_t len)
     else if (strcmp(kind->valuestring, TF_KIND_EVENT) == 0)
     {
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, TF_F_TYPE);
-        printf("   EVENT %s\n", cJSON_IsString(type) ? type->valuestring : "?");
+        const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
+        cache_versions(d);
+        char *data = cJSON_PrintUnformatted(d);
+        printf("   EVENT %s %s\n", cJSON_IsString(type) ? type->valuestring : "?", data ? data : "");
+        cJSON_free(data);
     }
     cJSON_Delete(msg);
 }
@@ -200,9 +260,258 @@ static void *ping_thread(void *unused)
 static void help(void)
 {
     printf("Commands:\n"
-           "  ping   send PING\n"
-           "  help   show this list\n"
-           "  quit   exit\n");
+           "  register <username> <password>     login <username> <password>     logout\n"
+           "  projects                           project <project_id>            members <project_id>\n"
+           "  newproject <name>                  invite <project_id> <user_id>\n"
+           "  invites [PENDING|ACCEPTED|DECLINED]  accept <invitation_id>        decline <invitation_id>\n"
+           "  tasks <project_id>                 task <task_id>\n"
+           "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
+           "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
+           "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
+           "  ping   help   quit\n");
+}
+
+// Random UUID v4 for operation_id (design slide 19).
+static void new_uuid(char out[37])
+{
+    unsigned char b[16];
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f == NULL || fread(b, 1, sizeof(b), f) != sizeof(b))
+    {
+        for (int i = 0; i < 16; i++)
+            b[i] = (unsigned char)rand();
+    }
+    if (f)
+        fclose(f);
+    b[6] = (unsigned char)((b[6] & 0x0F) | 0x40); // version 4
+    b[8] = (unsigned char)((b[8] & 0x3F) | 0x80); // variant
+    snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2],
+             b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+}
+
+// Mutations carry a fresh operation_id (design slide 30).
+static void send_mutation(const char *type, cJSON *data)
+{
+    char op[37];
+    new_uuid(op);
+    cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
+    send_request(type, data);
+}
+
+// Splits line into at most max words; the last word keeps the rest of the line.
+static int split(char *line, char **words, int max)
+{
+    int n = 0;
+    char *p = line;
+    while (n < max)
+    {
+        while (*p == ' ')
+            p++;
+        if (*p == '\0')
+            break;
+        words[n++] = p;
+        if (n == max)
+            break;
+        while (*p && *p != ' ')
+            p++;
+        if (*p)
+            *p++ = '\0';
+    }
+    return n;
+}
+
+// Parses a positive id; prints an error and returns 0 if invalid.
+static long long parse_id(const char *s, const char *what)
+{
+    char *end;
+    long long v = strtoll(s, &end, 10);
+    if (*s == '\0' || *end != '\0' || v < 1)
+    {
+        printf("%s must be a positive number\n", what);
+        return 0;
+    }
+    return v;
+}
+
+static cJSON *with_id(const char *key, long long id)
+{
+    cJSON *data = cJSON_CreateObject();
+    cJSON_AddNumberToObject(data, key, (double)id);
+    return data;
+}
+
+// "-" means JSON null (no date / no assignee).
+static void add_optional_text(cJSON *o, const char *key, const char *value)
+{
+    if (strcmp(value, "-") == 0)
+        cJSON_AddNullToObject(o, key);
+    else
+        cJSON_AddStringToObject(o, key, value);
+}
+
+// Words each command takes; its last word keeps the rest of the line (names, titles, passwords).
+static int word_count(const char *line)
+{
+    static const struct
+    {
+        const char *cmd;
+        int words;
+    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}};
+    while (*line == ' ')
+        line++;
+    size_t len = strcspn(line, " ");
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++)
+        if (strlen(counts[i].cmd) == len && strncmp(line, counts[i].cmd, len) == 0)
+            return counts[i].words;
+    return 6;
+}
+
+static void run_command(char *line)
+{
+    char *w[6];
+    int n = split(line, w, word_count(line));
+    if (n == 0)
+        return;
+    const char *cmd = w[0];
+    long long id;
+
+#define NEED(k, usage)                    \
+    if (n < (k))                          \
+    {                                     \
+        printf("Usage: %s\n", usage);     \
+        return;                           \
+    }
+
+    if (strcmp(cmd, "ping") == 0)
+        send_request(TF_REQ_PING, NULL);
+    else if (strcmp(cmd, "help") == 0)
+        help();
+    else if (strcmp(cmd, "register") == 0 || strcmp(cmd, "login") == 0)
+    {
+        NEED(3, "register|login <username> <password>");
+        cJSON *data = cJSON_CreateObject();
+        cJSON_AddStringToObject(data, "username", w[1]);
+        cJSON_AddStringToObject(data, "password", w[2]);
+        send_request(strcmp(cmd, "login") == 0 ? TF_REQ_LOGIN : TF_REQ_REGISTER, data);
+    }
+    else if (strcmp(cmd, "logout") == 0)
+        send_request(TF_REQ_LOGOUT, NULL);
+    else if (strcmp(cmd, "projects") == 0)
+        send_request(TF_REQ_LIST_PROJECTS, NULL);
+    else if (strcmp(cmd, "project") == 0 || strcmp(cmd, "members") == 0 || strcmp(cmd, "tasks") == 0)
+    {
+        NEED(2, "project|members|tasks <project_id>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        const char *type = strcmp(cmd, "project") == 0   ? TF_REQ_GET_PROJECT
+                           : strcmp(cmd, "members") == 0 ? TF_REQ_GET_PROJECT_MEMBERS
+                                                         : TF_REQ_GET_TASKS;
+        send_request(type, with_id("project_id", id));
+    }
+    else if (strcmp(cmd, "newproject") == 0)
+    {
+        NEED(2, "newproject <name>");
+        cJSON *data = cJSON_CreateObject();
+        cJSON_AddStringToObject(data, "name", w[1]);
+        send_mutation(TF_REQ_CREATE_PROJECT, data);
+    }
+    else if (strcmp(cmd, "invite") == 0)
+    {
+        NEED(3, "invite <project_id> <user_id>");
+        long long user;
+        if ((id = parse_id(w[1], "project_id")) == 0 || (user = parse_id(w[2], "user_id")) == 0)
+            return;
+        cJSON *data = with_id("project_id", id);
+        cJSON_AddNumberToObject(data, "user_id", (double)user);
+        send_mutation(TF_REQ_INVITE_MEMBER, data);
+    }
+    else if (strcmp(cmd, "invites") == 0)
+    {
+        cJSON *data = cJSON_CreateObject();
+        if (n > 1)
+            cJSON_AddStringToObject(data, "status", w[1]);
+        send_request(TF_REQ_LIST_INVITATIONS, data);
+    }
+    else if (strcmp(cmd, "accept") == 0 || strcmp(cmd, "decline") == 0)
+    {
+        NEED(2, "accept|decline <invitation_id>");
+        if ((id = parse_id(w[1], "invitation_id")) == 0)
+            return;
+        cJSON *data = with_id("invitation_id", id);
+        cJSON_AddBoolToObject(data, "accept", strcmp(cmd, "accept") == 0);
+        send_mutation(TF_REQ_RESPOND_INVITE, data);
+    }
+    else if (strcmp(cmd, "task") == 0)
+    {
+        NEED(2, "task <task_id>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        send_request(TF_REQ_GET_TASK, with_id("task_id", id));
+    }
+    else if (strcmp(cmd, "newtask") == 0)
+    {
+        NEED(6, "newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        cJSON *data = with_id("project_id", id);
+        cJSON_AddStringToObject(data, "title", w[5]);
+        add_optional_text(data, "start_date", w[2]);
+        add_optional_text(data, "due_date", w[3]);
+        if (strcmp(w[4], "-") != 0)
+        {
+            long long user = parse_id(w[4], "assignee_id");
+            if (user == 0)
+            {
+                cJSON_Delete(data);
+                return;
+            }
+            cJSON_AddNumberToObject(data, "assignee_id", (double)user);
+        }
+        send_mutation(TF_REQ_CREATE_TASK, data);
+    }
+    else if (strcmp(cmd, "status") == 0 || strcmp(cmd, "edit") == 0)
+    {
+        int is_status = strcmp(cmd, "status") == 0;
+        NEED(3 + !is_status, is_status ? "status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]"
+                                       : "edit <task_id> <title|description|assignee|start|due> <value|->");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        long long version = is_status && n > 3 ? parse_id(w[3], "expected_version") : known_version(id);
+        if (version == 0)
+        {
+            printf("Version of task %lld unknown: run 'task %lld' first or give it\n", id, id);
+            return;
+        }
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddNumberToObject(data, "expected_version", (double)version);
+        if (is_status)
+        {
+            cJSON_AddStringToObject(data, "status", w[2]);
+            send_mutation(TF_REQ_SET_TASK_STATUS, data);
+            return;
+        }
+        const char *field = w[2], *value = w[3];
+        cJSON *patch = cJSON_AddObjectToObject(data, "patch");
+        if (strcmp(field, "title") == 0 || strcmp(field, "description") == 0)
+            cJSON_AddStringToObject(patch, field, value);
+        else if (strcmp(field, "start") == 0 || strcmp(field, "due") == 0)
+            add_optional_text(patch, strcmp(field, "start") == 0 ? "start_date" : "due_date", value);
+        else if (strcmp(field, "assignee") == 0 && strcmp(value, "-") == 0)
+            cJSON_AddNullToObject(patch, "assignee_id");
+        else if (strcmp(field, "assignee") == 0 && parse_id(value, "assignee_id"))
+            cJSON_AddNumberToObject(patch, "assignee_id", (double)parse_id(value, "assignee_id"));
+        else
+        {
+            if (strcmp(field, "assignee") != 0)
+                printf("Field must be title, description, assignee, start or due\n");
+            cJSON_Delete(data);
+            return;
+        }
+        send_mutation(TF_REQ_UPDATE_TASK, data);
+    }
+    else
+        printf("Unknown command '%s' (type help)\n", cmd);
+#undef NEED
 }
 
 int main(int argc, char **argv)
@@ -239,14 +548,9 @@ int main(int argc, char **argv)
     while (fgets(line, sizeof(line), stdin) != NULL)
     {
         line[strcspn(line, "\r\n")] = '\0';
-        if (strcmp(line, "ping") == 0)
-            send_request(TF_REQ_PING, NULL);
-        else if (strcmp(line, "help") == 0)
-            help();
-        else if (strcmp(line, "quit") == 0)
+        if (strcmp(line, "quit") == 0)
             break;
-        else if (line[0] != '\0')
-            printf("Unknown command '%s' (type help)\n", line);
+        run_command(line);
     }
 
     // Give replies already on the way a moment to print, then leave.

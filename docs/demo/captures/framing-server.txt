@@ -1,0 +1,9 @@
+[INFO] TeamFlow server listening on port 3000
+[INFO] conn#1 127.0.0.1:64783 connected
+[RECV fd=8 len=45] {"kind":"REQ","id":2,"type":"PING","data":{}}
+[SEND fd=8 len=81] {"kind":"RES","id":2,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}
+[RECV fd=8 len=45] {"kind":"REQ","id":3,"type":"PING","data":{}}
+[SEND fd=8 len=81] {"kind":"RES","id":3,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}
+[RECV fd=8 len=45] {"kind":"REQ","id":3,"type":"PING","data":{}}
+[SEND fd=8 len=81] {"kind":"RES","id":3,"status":"OK","data":{"server_time":"2026-12-08T09:07:29Z"}}
+[INFO] conn#1 127.0.0.1:64783 closed (peer closed)

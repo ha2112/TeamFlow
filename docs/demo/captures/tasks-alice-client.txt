@@ -1,0 +1,7 @@
+[SEND fd=3 len=88] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=3 len=185] {"kind":"REQ","id":2,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"due_date":"2026-12-20","operation_id":"11111111-1111-4111-8111-000000000003"}}
+[RECV fd=3 len=75] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+[RECV fd=3 len=68] {"kind":"RES","id":2,"status":"OK","data":{"task_id":1,"version":1}}
+[RECV fd=3 len=109] {"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":1,"status":"IN_PROGRESS","version":2}}
+[SEND fd=3 len=163] {"kind":"REQ","id":3,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":1,"operation_id":"11111111-1111-4111-8111-000000000004"}}
+[RECV fd=3 len=125] {"kind":"RES","id":3,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}

@@ -13,11 +13,11 @@ Plan: [PLAN.md](./PLAN.md). Team: Trịnh Hồng Anh (HA), Phạm Đức Cườn
 
 ## Current state
 
-- **Phase:** M0 and M1 done on branch `HA`, verified on macOS only. Both M1 halves (HA's server, ĐC's frame/rawclient/client) were written in one pass so ĐC can review and verify them; ĐC's own build is pending.
-- **Code:** frame codec with `[SEND]`/`[RECV]` printing (`common/frame.c`); server with `select()` I/O thread, bounded pool, per-connection send mutex, log file and `PING` (`server/`); test tool `tools/rawclient`; terminal client with `ping`/`help`/`quit` and idle PING (`client/`). No accounts or database use yet.
-- **Commands:** `make` builds `server/server`, `client/client`, `tools/rawclient`. `make test` runs the schema, frame and network tests. Needs `pkg-config`, OpenSSL (libcrypto) and SQLite 3 dev files.
-- **Run by hand:** `./server/server` (options `-p port -w workers -q queue -l logfile -d delay_ms`; writes `server.log`), then `./client/client 127.0.0.1 3000` in another terminal and type `ping`.
-- **Next step:** ĐC reviews M0 + M1 and runs `make && make test` on his laptop (D4); settle D1, D3, D5; start M2.
+- **Phase:** M0, M1 and M2 done on branch `HA`, verified on macOS only. ĐC paused M2 to learn the project, so HA's agent wrote all of M2 (including ĐC's task and client parts). `main` was fast-forwarded to `HA` at the M1 commit (local only, not pushed). The D1 video spike is not done: D1 is still undecided.
+- **Code:** frame codec with `[SEND]`/`[RECV]` printing (`common/frame.c`). Server (`server/`): `select()` I/O thread, bounded pool, per-connection send lock, log file (passwords redacted), SQLite with one transaction per request (`db.c`, `request.c`), sessions and EVENT push (`session.c`), PBKDF2 passwords (`password.c`), handlers for accounts, projects, invitations and tasks (`h_auth.c`, `h_project.c`, `h_task.c`). Test tool `tools/rawclient`. Terminal client with commands for every M2 request, generated `operation_id`s and a task version cache (`client/main.c`).
+- **Commands:** `make` builds `server/server`, `client/client`, `tools/rawclient`. `make test` runs the schema, frame, network and M2 tests. Needs `pkg-config`, OpenSSL (libcrypto) and SQLite 3 dev files.
+- **Run by hand (from the repo root):** `./server/server` (options `-p port -w workers -q queue -l logfile -D database -s schema -d delay_ms`; creates `teamflow.db` and `server.log`), then `./client/client 127.0.0.1 3000` in two more terminals and type `help`.
+- **Next step:** ĐC reads and reviews M0 to M2 and runs `make && make test` on his laptop (D4); choose the SFU and media library for D1 (WebRTC) and run the spike; settle D3, D5; start M3.
 
 ## Milestone status
 
@@ -25,7 +25,7 @@ Plan: [PLAN.md](./PLAN.md). Team: Trịnh Hồng Anh (HA), Phạm Đức Cườn
 | --- | --- | --- | --- |
 | M0 Contract and skeleton | both | verified (macOS) | `make` builds with 0 warnings; `make test` 11/11 PASS (2026-12-08, Apple clang 21, SQLite 3.54.0, OpenSSL 4.1.0). Not yet built on ĐC's machine. |
 | M1 Networking foundation | HA server, ĐC frame/client | verified (macOS), awaiting ĐC review | `make test` exit 0 on 2026-12-08: schema 11/11, frame 15/15, network 23/23; network tests passed twice in a row; clean rebuild with 0 warnings. |
-| M2 Core workflow (+ D1 spike) | HA auth/projects, ĐC tasks/spike | todo | — |
+| M2 Core workflow (+ D1 spike) | HA auth/projects, ĐC tasks/spike | verified (macOS) except D1 spike | `make test` exit 0 on 2026-12-08: schema 11/11, frame 15/15, network 23/23, M2 54/54 (103 checks); network and M2 suites passed 3 runs in a row; clean rebuild with 0 warnings. D1 spike not started (D1 undecided). |
 | M3 Collaboration | ĐC chat/Gantt, HA files | todo | — |
 | M4 Integration | HA calls/reconnect/TLS, ĐC media | todo | — |
 | M5 Demo and report | both | todo | — |
@@ -44,6 +44,11 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Client core: receive thread, request table, idle PING | ĐC (written by HA's agent) | verified | Client `[SEND]` bytes == server `[RECV]` bytes and back (test_net); `ping` prints raw frames + `PING #1 OK`; manual run: idle PING sent by itself after 30 s with no command. 90 s no-reply exit not tested. |
 | `schema.sql` | HA | verified | `make test`: non-member assignee, start > due, bad status, duplicate membership/username/operation_id, bad invite status and file > 10 MiB are each rejected by the intended constraint. Assumed values: member_role OWNER/MEMBER, call status ACTIVE/ENDED. |
 
+| Accounts: REGISTER/LOGIN/LOGOUT, PBKDF2, guest/logged-in states | HA | verified | `tests/test_m2.sh`: guest request NOT_LOGGED_IN; duplicate USERNAME_TAKEN; short password and username with space INVALID_REQUEST; wrong password and unknown user INVALID_CREDENTIALS; hashes stored as `pbkdf2_sha256$100000$...`; console shows raw LOGIN, log file shows `"password":"***"` with the real `len=`. |
+| Projects + invitations, INVITATION_CREATED / MEMBER_JOINED | HA | verified | `tests/test_m2.sh`: create, replay same operation_id (one row), IDEMPOTENCY_CONFLICT; invite pushes INVITATION_CREATED to bob; accept pushes MEMBER_JOINED to alice and saves membership; second answer INVITATION_NOT_PENDING; non-owner invite PERMISSION_DENIED; someone else's invitation NOT_FOUND. |
+| Tasks + versions, TASK_CREATED / TASK_UPDATED | ĐC (written by HA's agent) | verified | `tests/test_m2.sh`: create v1 pushes TASK_CREATED; status v1 to v2 pushes TASK_UPDATED; stale version VERSION_CONFLICT with no change; bad status INVALID_STATUS; non-member assignee, start after due, 2026-02-30 rejected; patch v2 to v3; outsider gets PERMISSION_DENIED and no EVENTs; requester gets RES, not its own EVENT. |
+| Client commands for M2 | ĐC (written by HA's agent) | verified | `tests/test_m2.sh` part 3 drives `client/client`: register, login, newproject with spaces, newtask with dates, status and edit using cached versions, UUID v4 operation_ids. |
+
 ## Decision log
 
 | Date | Decision | By | Source |
@@ -54,12 +59,14 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | 2026-12-07 | Protocol follows `Network prog.pdf` (length-prefixed JSON, REQ/RES/EVENT, separate file socket) | — | Design slides 15–17 |
 | 2026-12-08 | Client and server print every frame unaltered, before send and on receipt, from `common/frame.c`; console shows raw passwords, log file stays redacted | HA | Lecturer's progress-demo note; PLAN.md §4 rule 8 |
 | 2026-12-08 | Progress demo targets end of M2; fallback M1 + REGISTER/LOGIN | HA | PLAN.md §6 Progress demo |
+| 2026-12-08 | M2 server rules not fixed by the design (request rules are marked ASSUMPTION in code; locking and push rules are explained in comments): one SQLite connection and lock, one transaction per request (commit, then RES, then EVENTs); PBKDF2-SHA256 100000 rounds; REGISTER and LOGIN only while logged out; invites by user_id (design has no user lookup); members or users with a pending invite cannot be invited again; status changes only through SET_TASK_STATUS (UPDATE_TASK patch: title, description, assignee_id, start_date, due_date); EVENTs go to all sessions of affected users except the requesting connection; only successful mutations are stored for dedup | HA's agent | `server/dispatch.c`, `server/request.c`, `server/h_*.c` |
+| 2026-12-08 | Video uses WebRTC with an SFU (from-scratch UDP dropped); app server carries call control and SDP/ICE signaling only | user (HA) | PLAN.md D1; design slides 9, 28, 29 |
 
 ## Open questions
 
 | ID | Question | Status |
 | --- | --- | --- |
-| D1 | Video: WebRTC SFU (design slide 9) vs from-scratch UDP (earlier AGENT.md decision; proposal slide 3) | open |
+| D1 | Video: WebRTC SFU (design slide 9) vs from-scratch UDP (earlier AGENT.md decision; proposal slide 3) | decided 2026-12-08: WebRTC; SFU product and client media library still to choose (PLAN.md recommends Janus VideoRoom + GStreamer webrtcbin) |
 | D2 | TLS from start or added in M4 | open (plan assumes M4) |
 | D3 | Deadline / demo date | open |
 | D4 | Demo OS: macOS or Linux lab machines | open |
@@ -67,6 +74,9 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-08 — D1 decided: video uses WebRTC with an SFU (PLAN.md D1, architecture, M4 and risk rows updated). Demo deck now 21 pages: M2 slides 12 to 15 filled from new `capture.sh` scenarios (auth, project, tasks), tests slide shows 103 checks, new WebRTC slides 17 to 19 (decision, call flow, plan). `build.py` gained `{{from:MARK:FILE}}`. Rebuilt and every changed page checked; slide text is ASCII except the two member names. Not done: SFU and media library choice, WebRTC test run.
+- 2026-12-08 — `main` fast-forwarded to `HA` (4db489e, local). M2 written on `HA`: database layer, transactions and dedup, sessions and push, accounts, projects, invitations, tasks, client commands, `tests/test_m2.sh` (54 checks). Old scripts now use temporary databases. `make test` all pass on macOS. Not done: D1 spike, demo deck M2 slides, ĐC's review.
+- 2026-12-08 — Progress-demo deck `docs/demo/TeamFlow-progress-demo.pdf` (17 pages, English): M1 slides use real console output from `docs/demo/capture.sh`; M2 slides 13–15 are marked placeholders. Rebuild: `sh docs/demo/capture.sh && python3 docs/demo/build.py` (needs Google Chrome and poppler).
 - 2026-12-08 — M1 on branch `HA`: frame codec + printing, server core (select, pool, BUSY, log, PING), rawclient, client core, `tests/test_frame.c`, `tests/test_net.sh`. `make test` all pass on macOS. Known M1 limits: on peer EOF the server drops frames still buffered; reconnect not implemented (M4); log redaction left for M2 (no credentials yet).
 - 2026-12-08 — PLAN.md: added message-printing rule (both sides, raw, before send / on receipt), progress-demo target (end of M2) and fallback, D5 demo date.
 - 2026-12-08 — M0 on branch `HA`: protocol.h, Makefile, cJSON, schema.sql, stubs, schema test. `make` clean, `make test` 11/11 PASS on macOS.

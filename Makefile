@@ -9,7 +9,9 @@ SQLITE_CFLAGS := $(shell pkg-config --cflags sqlite3)
 SQLITE_LIBS := $(shell pkg-config --libs sqlite3)
 
 COMMON_OBJS := common/cJSON.o common/frame.o
-SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o
+SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
+               server/db.o server/session.o server/password.o server/request.o \
+               server/h_auth.o server/h_project.o server/h_task.o
 CLIENT_OBJS := client/main.o
 
 .PHONY: all test clean
@@ -47,6 +49,7 @@ test: all tests/test_frame
 	sh tests/test_schema.sh
 	./tests/test_frame
 	sh tests/test_net.sh
+	sh tests/test_m2.sh
 
 clean:
 	rm -f server/server client/client tools/rawclient tests/test_frame */*.o

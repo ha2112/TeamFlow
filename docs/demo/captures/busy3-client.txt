@@ -1,0 +1,2 @@
+[SEND fd=3 len=45] {"kind":"REQ","id":3,"type":"PING","data":{}}
+[RECV fd=3 len=99] {"kind":"RES","id":3,"status":"ERROR","error":{"code":"BUSY","message":"server busy, retry later"}}

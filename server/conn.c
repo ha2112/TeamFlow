@@ -18,6 +18,7 @@ Conn *conn_new(int fd, unsigned long id, const char *label)
     atomic_init(&c->refs, 1); // the I/O thread's table entry
     atomic_init(&c->busy, 0);
     atomic_init(&c->closing, 0);
+    atomic_init(&c->user_id, 0);
     pthread_mutex_init(&c->send_mutex, NULL);
     frame_buf_init(&c->rbuf);
     return c;

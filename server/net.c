@@ -16,6 +16,7 @@
 #include "log.h"
 #include "pool.h"
 #include "protocol.h"
+#include "session.h"
 
 #define MAX_CONNS 128
 #define LISTENQ 16
@@ -43,7 +44,8 @@ static void drop(int slot, const char *why)
     log_line("conn#%lu %s closed (%s), active=%d", c->id, c->label, why, active);
     printf("[INFO] conn#%lu %s closed (%s)\n", c->id, c->label, why);
     shutdown(c->fd, SHUT_RDWR);
-    conn_unref(c); // the fd itself closes when the last job lets go
+    session_remove(c); // no more pushes to it
+    conn_unref(c);     // the fd itself closes when the last job lets go
 }
 
 // Hands buffered frames to the pool, one in flight per connection.
@@ -125,6 +127,7 @@ static void accept_one(int listenfd)
         return;
     }
     conns[slot] = c;
+    session_add(c);
     active++;
     log_line("conn#%lu %s accepted, active=%d", c->id, label, active);
     printf("[INFO] conn#%lu %s connected\n", c->id, label);

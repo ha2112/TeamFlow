@@ -1,0 +1,3 @@
+[SEND fd=3 len=300000 RAW] x
+[RECV fd=3 len=108] {"kind":"EVENT","type":"PROTOCOL_ERROR","data":{"code":"MESSAGE_TOO_LARGE","message":"frame above 256 KiB"}}
+[INFO] server closed the connection

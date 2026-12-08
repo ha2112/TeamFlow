@@ -1,0 +1,7 @@
+[SEND fd=3 len=88] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=3 len=131] {"kind":"REQ","id":2,"type":"CREATE_PROJECT","data":{"name":"TeamFlow demo","operation_id":"11111111-1111-4111-8111-000000000001"}}
+[SEND fd=3 len=134] {"kind":"REQ","id":3,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"11111111-1111-4111-8111-000000000002"}}
+[RECV fd=3 len=75] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+[RECV fd=3 len=59] {"kind":"RES","id":2,"status":"OK","data":{"project_id":1}}
+[RECV fd=3 len=81] {"kind":"RES","id":3,"status":"OK","data":{"invitation_id":1,"status":"PENDING"}}
+[RECV fd=3 len=75] {"kind":"EVENT","type":"MEMBER_JOINED","data":{"project_id":1,"user_id":2}}

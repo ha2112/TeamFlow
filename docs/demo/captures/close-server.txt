@@ -1,0 +1,9 @@
+[INFO] TeamFlow server listening on port 3000
+[INFO] conn#1 127.0.0.1:64786 connected
+[RECV fd=8 len=5] {oops
+[SEND fd=8 len=112] {"kind":"EVENT","type":"PROTOCOL_ERROR","data":{"code":"PROTOCOL_ERROR","message":"frame is not a JSON object"}}
+[INFO] conn#1 127.0.0.1:64786 closed (closed by server)
+[INFO] conn#2 127.0.0.1:64787 connected
+[RECV fd=8 len=300000 REJECTED]
+[SEND fd=8 len=108] {"kind":"EVENT","type":"PROTOCOL_ERROR","data":{"code":"MESSAGE_TOO_LARGE","message":"frame above 256 KiB"}}
+[INFO] conn#2 127.0.0.1:64787 closed (bad frame)

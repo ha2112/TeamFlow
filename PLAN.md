@@ -44,7 +44,7 @@ Reused patterns from class code (`multi-thread tcp/chat-server.c`, `chat-client.
 
 | ID | Question | Needed by | Recommendation |
 | --- | --- | --- | --- |
-| **D1** | Video media path. Design slide 9 chooses **WebRTC SFU**; the earlier (now deleted) AGENT.md recorded "video from scratch, not WebRTC" — proposal slide 3 says WebRTC does not demonstrate self-written UDP sockets. Which one is final? | M4 (spike in M2) | If WebRTC: **Janus VideoRoom** (SFU written in C) + a small C helper `tf-call` using **GStreamer `webrtcbin`** (camera capture, VP8, DTLS-SRTP, video window); our server relays SDP/ICE as `RTC_DESCRIPTION` / `ICE_CANDIDATE`. If from scratch: UDP with our own sequence numbers, jitter buffer and frame reassembly, server-relayed. Either way it is the highest-risk item, so run a spike early. |
+| **D1** | Video media path. **Decided 2026-12-08: WebRTC** with an SFU, as on design slides 9, 28 and 29 (from-scratch UDP dropped). Still to choose: which SFU and which client media library. | M4 (spike in M3) | **Janus VideoRoom** (SFU written in C) + a small C helper `tf-call` using **GStreamer `webrtcbin`** (camera capture, VP8, DTLS-SRTP, video window); our server relays SDP/ICE as `RTC_DESCRIPTION` / `ICE_CANDIDATE`, STUN/TURN for NAT. Highest-risk item, so spike it before M4. |
 | D2 | TLS from day one or added at the end? | M4 | Plaintext first behind a `conn_read/conn_write` wrapper, OpenSSL in M4. Note: with `select()`, check `SSL_pending()` before waiting again. |
 | D3 | Deadline / demo date | Now | Plan below uses relative weeks; fill dates in PROGRESS.md. |
 | D4 | Target OS for the demo (macOS vs Linux lab machines) | M1 | Build and run CI-style checks on both if possible; avoid macOS-only or Linux-only calls. |
@@ -57,7 +57,7 @@ Reused patterns from class code (`multi-thread tcp/chat-server.c`, `chat-client.
  client ───────────────────────────────────────▶│ I/O thread: accept + select()   │
   CLI      file TCP (BIND_*, FILE_CHUNK)        │  per-conn recv buffer → frames  │
   recv thread ─────────────────────────────────▶│  bounded job queue (BUSY if full)│
-  tf-call (media, D1) ──▶ SFU / UDP relay       │ worker pool (N threads)         │
+  tf-call (WebRTC)  ──▶ SFU (SRTP/UDP)          │ worker pool (N threads)         │
                                                 │  parse → validate → auth → DB  │
                                                 │  → RES → EVENT push            │
                                                 │ SQLite (db mutex, transactions) │
@@ -168,7 +168,7 @@ Lecturer's rule: prove the designed protocol is implemented by printing every cl
 | Task | Owner | Verify |
 | --- | --- | --- |
 | CREATE_CALL, JOIN_CALL, LEAVE_CALL, END_CALL, GET_ACTIVE_CALL, call events | HA (server) | Non-member JOIN → `PERMISSION_DENIED`; ended call → `CALL_NOT_ACTIVE` |
-| Media per D1 (`tf-call` + SFU, or UDP relay) and signaling (RTC_DESCRIPTION, ICE_CANDIDATE) | ĐC | Two clients see each other's video |
+| WebRTC media (`tf-call` + SFU) and signaling (RTC_DESCRIPTION, ICE_CANDIDATE) | ĐC | Two clients see each other's video |
 | Reconnect: PING 30 s / 90 s timeout, backoff, re-LOGIN, catch-up reads | HA | Kill server mid-session → client reconnects and resyncs; a retried mutation is not duplicated |
 | TLS on main and file sockets (D2) | HA | `openssl s_client` connects; Wireshark/tcpdump shows no plaintext JSON |
 | Access-control test sweep | both | Script tries every action across projects as a non-member → all denied, no data leaked |
@@ -183,7 +183,7 @@ Lecturer's rule: prove the designed protocol is implemented by printing every cl
 
 | Risk | Mitigation |
 | --- | --- |
-| Video in a C terminal app is much harder than everything else | D1 decided now, spike in M2, M4 has slack; demo the rest even if media slips |
+| Video in a C terminal app is much harder than everything else | D1 decided (WebRTC), spike before M4, M4 has slack; demo the rest even if media slips |
 | TLS + `select()` subtleties | Wrapper from M1, TLS added last (D2) |
 | Deadlocks between sessions lock, conn send lock, DB mutex | Fixed lock order: sessions → conn; never send while holding sessions or DB lock |
 | Printing 32 KiB base64 file chunks unaltered floods the console | Demo files with tiny files; printing is never truncated |

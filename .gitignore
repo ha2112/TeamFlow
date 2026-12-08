@@ -10,6 +10,9 @@ CLAUDE.md
 /tests/test_frame
 /build/
 
+# Demo deck build files
+/docs/demo/build/
+
 # Runtime data
 *.db
 *.db-journal

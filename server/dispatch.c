@@ -1,11 +1,15 @@
 #include "dispatch.h"
 
 #include <math.h>
+#include <openssl/evp.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
+#include "handlers.h"
 #include "log.h"
 #include "protocol.h"
+#include "session.h"
 
 // ---- Responses ------------------------------------------------------------
 
@@ -95,32 +99,113 @@ static int valid_id(const cJSON *id)
     return v >= 1 && v <= (double)TF_ID_MAX && floor(v) == v;
 }
 
-// ---- Handlers -----------------------------------------------------------------
+// ---- Request table ---------------------------------------------------------------
 
-typedef void (*Handler)(Conn *c, double id, const cJSON *data);
-
-// PING -> RES OK {server_time} (design slide 30).
-static void handle_ping(Conn *c, double id, const cJSON *data)
-{
-    (void)data;
-    time_t now = time(NULL);
-    struct tm tm;
-    gmtime_r(&now, &tm);
-    char when[TF_TIMESTAMP_LEN + 1];
-    strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%SZ", &tm);
-
-    cJSON *out = cJSON_CreateObject();
-    cJSON_AddStringToObject(out, "server_time", when);
-    send_ok(c, id, out);
-}
+#define NEED_LOGIN 1 // GUEST gets NOT_LOGGED_IN (design slide 33)
+#define GUEST_ONLY 2 // ASSUMPTION: REGISTER/LOGIN only while logged out
+#define NEED_OP 4    // mutation: operation_id required, deduplicated (design slides 19, 30)
 
 static const struct
 {
     const char *type;
-    Handler fn;
+    void (*fn)(Req *r);
+    int flags;
 } handlers[] = {
-    {TF_REQ_PING, handle_ping},
+    {TF_REQ_PING, h_ping, 0},
+    {TF_REQ_REGISTER, h_register, GUEST_ONLY},
+    {TF_REQ_LOGIN, h_login, GUEST_ONLY},
+    {TF_REQ_LOGOUT, h_logout, NEED_LOGIN},
+    {TF_REQ_LIST_PROJECTS, h_list_projects, NEED_LOGIN},
+    {TF_REQ_GET_PROJECT, h_get_project, NEED_LOGIN},
+    {TF_REQ_GET_PROJECT_MEMBERS, h_get_project_members, NEED_LOGIN},
+    {TF_REQ_CREATE_PROJECT, h_create_project, NEED_LOGIN | NEED_OP},
+    {TF_REQ_INVITE_MEMBER, h_invite_member, NEED_LOGIN | NEED_OP},
+    {TF_REQ_LIST_INVITATIONS, h_list_invitations, NEED_LOGIN},
+    {TF_REQ_RESPOND_INVITE, h_respond_invite, NEED_LOGIN | NEED_OP},
+    {TF_REQ_CREATE_TASK, h_create_task, NEED_LOGIN | NEED_OP},
+    {TF_REQ_UPDATE_TASK, h_update_task, NEED_LOGIN | NEED_OP},
+    {TF_REQ_SET_TASK_STATUS, h_set_task_status, NEED_LOGIN | NEED_OP},
+    {TF_REQ_GET_TASKS, h_get_tasks, NEED_LOGIN},
+    {TF_REQ_GET_TASK, h_get_task, NEED_LOGIN},
 };
+
+// SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
+static void payload_hash(const char *type, const cJSON *data, char out[65])
+{
+    char *text = cJSON_PrintUnformatted(data);
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    unsigned char digest[32];
+    unsigned int n = 0;
+    EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
+    EVP_DigestUpdate(ctx, type, strlen(type));
+    EVP_DigestUpdate(ctx, "\n", 1);
+    EVP_DigestUpdate(ctx, text, strlen(text));
+    EVP_DigestFinal_ex(ctx, digest, &n);
+    EVP_MD_CTX_free(ctx);
+    cJSON_free(text);
+    for (int i = 0; i < 32; i++)
+        snprintf(out + 2 * i, 3, "%02x", digest[i]);
+}
+
+// Validates access and operation_id, runs the handler, then: commit -> RES -> EVENTs.
+static void run_request(Conn *c, double id, const char *type, const cJSON *data)
+{
+    int k;
+    int count = (int)(sizeof(handlers) / sizeof(handlers[0]));
+    for (k = 0; k < count && strcmp(type, handlers[k].type) != 0; k++)
+        ;
+    if (k == count)
+    {
+        send_error(c, id, TF_ERR_UNKNOWN_TYPE, "unsupported type");
+        return;
+    }
+
+    Req r = {0};
+    r.c = c;
+    r.id = id;
+    r.type = type;
+    r.data = data;
+
+    int flags = handlers[k].flags;
+    long long user = atomic_load(&c->user_id);
+    if ((flags & NEED_LOGIN) && user == 0)
+        req_error(&r, TF_ERR_NOT_LOGGED_IN, "log in first");
+    else if ((flags & GUEST_ONLY) && user != 0)
+        req_error(&r, TF_ERR_INVALID_REQUEST, "already logged in; log out first");
+    else if (flags & NEED_OP)
+    {
+        const cJSON *op = cJSON_GetObjectItemCaseSensitive(data, TF_F_OPERATION_ID);
+        if (!cJSON_IsString(op) || !valid_uuid(op->valuestring))
+            req_error(&r, TF_ERR_INVALID_REQUEST, "operation_id must be a UUID string");
+        else
+        {
+            r.op_id = op->valuestring;
+            payload_hash(type, data, r.payload_hash);
+        }
+    }
+
+    if (r.err_code == NULL)
+        handlers[k].fn(&r);
+    req_end(&r); // commit or rollback, release the db lock
+
+    if (r.err_code)
+        send_error(c, id, r.err_code, r.err_msg);
+    else
+    {
+        send_ok(c, id, r.res);
+        r.res = NULL; // now owned by the sent RES
+        // A replayed result already notified everyone the first time.
+        for (int i = 0; i < r.npush && !r.replayed; i++)
+            session_push(r.push[i].users, r.push[i].n, r.push[i].event, c);
+    }
+
+    cJSON_Delete(r.res);
+    for (int i = 0; i < r.npush; i++)
+    {
+        cJSON_Delete(r.push[i].event);
+        free(r.push[i].users);
+    }
+}
 
 // ---- Entry points ---------------------------------------------------------------
 
@@ -174,16 +259,7 @@ void dispatch_job(Job *job)
         return;
     }
 
-    for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++)
-    {
-        if (strcmp(type->valuestring, handlers[i].type) == 0)
-        {
-            handlers[i].fn(c, rid, data);
-            cJSON_Delete(req);
-            return;
-        }
-    }
-    send_error(c, rid, TF_ERR_UNKNOWN_TYPE, "unsupported type");
+    run_request(c, rid, type->valuestring, data);
     cJSON_Delete(req);
 }
 

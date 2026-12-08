@@ -1,0 +1,37 @@
+[INFO] TeamFlow server listening on port 3000
+[INFO] conn#1 127.0.0.1:64798 connected
+[RECV fd=8 len=91] {"kind":"REQ","id":1,"type":"REGISTER","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=8 len=56] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1}}
+[RECV fd=8 len=89] {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"bob","password":"bobpass123"}}
+[SEND fd=8 len=56] {"kind":"RES","id":2,"status":"OK","data":{"user_id":2}}
+[INFO] conn#1 127.0.0.1:64798 closed (peer closed)
+[INFO] conn#2 127.0.0.1:64799 connected
+[RECV fd=8 len=88] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=8 len=75] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+[RECV fd=8 len=131] {"kind":"REQ","id":2,"type":"CREATE_PROJECT","data":{"name":"TeamFlow demo","operation_id":"11111111-1111-4111-8111-000000000001"}}
+[SEND fd=8 len=59] {"kind":"RES","id":2,"status":"OK","data":{"project_id":1}}
+[RECV fd=8 len=134] {"kind":"REQ","id":3,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"11111111-1111-4111-8111-000000000002"}}
+[SEND fd=8 len=81] {"kind":"RES","id":3,"status":"OK","data":{"invitation_id":1,"status":"PENDING"}}
+[INFO] conn#2 127.0.0.1:64799 closed (peer closed)
+[INFO] conn#3 127.0.0.1:64800 connected
+[RECV fd=8 len=86] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass123"}}
+[SEND fd=8 len=73] {"kind":"RES","id":1,"status":"OK","data":{"user_id":2,"username":"bob"}}
+[RECV fd=8 len=140] {"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"22222222-2222-4222-8222-000000000001"}}
+[SEND fd=8 len=79] {"kind":"RES","id":2,"status":"OK","data":{"project_id":1,"status":"ACCEPTED"}}
+[INFO] conn#3 127.0.0.1:64800 closed (peer closed)
+[INFO] conn#4 127.0.0.1:64801 connected
+[RECV fd=8 len=86] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass123"}}
+[INFO] conn#5 127.0.0.1:64802 connected
+[SEND fd=8 len=73] {"kind":"RES","id":1,"status":"OK","data":{"user_id":2,"username":"bob"}}
+[RECV fd=9 len=88] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[SEND fd=9 len=75] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+[RECV fd=9 len=185] {"kind":"REQ","id":2,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"due_date":"2026-12-20","operation_id":"11111111-1111-4111-8111-000000000003"}}
+[SEND fd=9 len=68] {"kind":"RES","id":2,"status":"OK","data":{"task_id":1,"version":1}}
+[SEND fd=8 len=269] {"kind":"EVENT","type":"TASK_CREATED","data":{"project_id":1,"task":{"task_id":1,"project_id":1,"title":"Write protocol","description":"","assignee_id":2,"status":"NOT_STARTED","start_date":null,"due_date":"2026-12-20","version":1,"created_at":"2026-12-08T09:07:41Z"}}}
+[RECV fd=8 len=165] {"kind":"REQ","id":2,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000003"}}
+[SEND fd=8 len=91] {"kind":"RES","id":2,"status":"OK","data":{"task_id":1,"status":"IN_PROGRESS","version":2}}
+[SEND fd=9 len=109] {"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":1,"status":"IN_PROGRESS","version":2}}
+[RECV fd=9 len=163] {"kind":"REQ","id":3,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":1,"operation_id":"11111111-1111-4111-8111-000000000004"}}
+[SEND fd=9 len=125] {"kind":"RES","id":3,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}
+[INFO] conn#4 127.0.0.1:64801 closed (peer closed)
+[INFO] conn#5 127.0.0.1:64802 closed (peer closed)

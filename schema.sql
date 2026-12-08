@@ -1,16 +1,17 @@
 -- TeamFlow SQLite schema. Source: "Network prog.pdf" slides 12-13 (data model),
 -- 19 (version), 20 (limits), 30 (operation_id dedup).
--- Foreign keys are off by default in SQLite: every connection must run this pragma.
+-- Safe to run on every server start (IF NOT EXISTS). Foreign keys are off by default
+-- in SQLite: every connection must run this pragma.
 PRAGMA foreign_keys = ON;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY,
     username      TEXT    NOT NULL UNIQUE,
     password_hash TEXT    NOT NULL,          -- PBKDF2 string, never the password
     created_at    TEXT    NOT NULL           -- UTC "YYYY-MM-DDTHH:MM:SSZ"
 );
 
-CREATE TABLE projects (
+CREATE TABLE IF NOT EXISTS projects (
     id         INTEGER PRIMARY KEY,
     name       TEXT    NOT NULL,
     owner_id   INTEGER NOT NULL REFERENCES users(id),
@@ -19,14 +20,14 @@ CREATE TABLE projects (
 
 -- Unique user-project pair (slide 12).
 -- ASSUMPTION: member_role values are not named in the design.
-CREATE TABLE memberships (
+CREATE TABLE IF NOT EXISTS memberships (
     user_id     INTEGER NOT NULL REFERENCES users(id),
     project_id  INTEGER NOT NULL REFERENCES projects(id),
     member_role TEXT    NOT NULL CHECK (member_role IN ('OWNER', 'MEMBER')),
     PRIMARY KEY (user_id, project_id)
 );
 
-CREATE TABLE invitations (
+CREATE TABLE IF NOT EXISTS invitations (
     id         INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id),
     inviter_id INTEGER NOT NULL REFERENCES users(id),
@@ -36,7 +37,7 @@ CREATE TABLE invitations (
     created_at TEXT    NOT NULL
 );
 
-CREATE TABLE tasks (
+CREATE TABLE IF NOT EXISTS tasks (
     id          INTEGER PRIMARY KEY,
     project_id  INTEGER NOT NULL REFERENCES projects(id),
     title       TEXT    NOT NULL,
@@ -54,7 +55,7 @@ CREATE TABLE tasks (
     FOREIGN KEY (assignee_id, project_id) REFERENCES memberships(user_id, project_id)
 );
 
-CREATE TABLE chat_messages (
+CREATE TABLE IF NOT EXISTS chat_messages (
     id         INTEGER PRIMARY KEY,          -- increasing, used by after_message_id
     project_id INTEGER NOT NULL REFERENCES projects(id),
     sender_id  INTEGER NOT NULL REFERENCES users(id),
@@ -62,7 +63,7 @@ CREATE TABLE chat_messages (
     created_at TEXT    NOT NULL
 );
 
-CREATE TABLE comments (
+CREATE TABLE IF NOT EXISTS comments (
     id         INTEGER PRIMARY KEY,
     task_id    INTEGER NOT NULL REFERENCES tasks(id),
     author_id  INTEGER NOT NULL REFERENCES users(id),
@@ -71,7 +72,7 @@ CREATE TABLE comments (
 );
 
 -- Metadata only; bytes live under server storage (slide 13).
-CREATE TABLE files (
+CREATE TABLE IF NOT EXISTS files (
     id           INTEGER PRIMARY KEY,
     task_id      INTEGER NOT NULL REFERENCES tasks(id),
     name         TEXT    NOT NULL,           -- display name from client
@@ -83,7 +84,7 @@ CREATE TABLE files (
 );
 
 -- ASSUMPTION: status values are not named in the design.
-CREATE TABLE call_sessions (
+CREATE TABLE IF NOT EXISTS call_sessions (
     id          INTEGER PRIMARY KEY,
     project_id  INTEGER NOT NULL REFERENCES projects(id),
     created_by  INTEGER NOT NULL REFERENCES users(id),
@@ -93,7 +94,7 @@ CREATE TABLE call_sessions (
 );
 
 -- Mutation dedup: written in the same transaction as the mutation (slide 30).
-CREATE TABLE operations (
+CREATE TABLE IF NOT EXISTS operations (
     operation_id TEXT    PRIMARY KEY,        -- client UUID
     user_id      INTEGER NOT NULL REFERENCES users(id),
     type         TEXT    NOT NULL,           -- request type, e.g. SEND_CHAT
@@ -102,8 +103,8 @@ CREATE TABLE operations (
     created_at   TEXT    NOT NULL            -- pruned after 24 h
 );
 
-CREATE INDEX idx_tasks_project ON tasks(project_id);
-CREATE INDEX idx_chat_project ON chat_messages(project_id, id);
-CREATE INDEX idx_comments_task ON comments(task_id);
-CREATE INDEX idx_files_task ON files(task_id);
-CREATE INDEX idx_invitations_invitee ON invitations(invitee_id, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS idx_chat_project ON chat_messages(project_id, id);
+CREATE INDEX IF NOT EXISTS idx_comments_task ON comments(task_id);
+CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id);
+CREATE INDEX IF NOT EXISTS idx_invitations_invitee ON invitations(invitee_id, status);

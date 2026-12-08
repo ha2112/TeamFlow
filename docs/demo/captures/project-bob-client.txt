@@ -1,0 +1,7 @@
+[SEND fd=3 len=86] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass123"}}
+[RECV fd=3 len=73] {"kind":"RES","id":1,"status":"OK","data":{"user_id":2,"username":"bob"}}
+[RECV fd=3 len=151] {"kind":"EVENT","type":"INVITATION_CREATED","data":{"invitation_id":1,"project_id":1,"project_name":"TeamFlow demo","inviter_id":1,"status":"PENDING"}}
+[SEND fd=3 len=140] {"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"22222222-2222-4222-8222-000000000001"}}
+[SEND fd=3 len=134] {"kind":"REQ","id":3,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":1,"operation_id":"22222222-2222-4222-8222-000000000002"}}
+[RECV fd=3 len=79] {"kind":"RES","id":2,"status":"OK","data":{"project_id":1,"status":"ACCEPTED"}}
+[RECV fd=3 len=121] {"kind":"RES","id":3,"status":"ERROR","error":{"code":"PERMISSION_DENIED","message":"only the project owner can invite"}}

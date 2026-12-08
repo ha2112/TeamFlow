@@ -1,0 +1,5 @@
+[SEND fd=3 len=86] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass123"}}
+[RECV fd=3 len=73] {"kind":"RES","id":1,"status":"OK","data":{"user_id":2,"username":"bob"}}
+[RECV fd=3 len=269] {"kind":"EVENT","type":"TASK_CREATED","data":{"project_id":1,"task":{"task_id":1,"project_id":1,"title":"Write protocol","description":"","assignee_id":2,"status":"NOT_STARTED","start_date":null,"due_date":"2026-12-20","version":1,"created_at":"2026-12-08T09:07:41Z"}}}
+[SEND fd=3 len=165] {"kind":"REQ","id":2,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000003"}}
+[RECV fd=3 len=91] {"kind":"RES","id":2,"status":"OK","data":{"task_id":1,"status":"IN_PROGRESS","version":2}}

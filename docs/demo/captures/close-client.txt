@@ -1,0 +1,3 @@
+[SEND fd=3 len=5] {oops
+[RECV fd=3 len=112] {"kind":"EVENT","type":"PROTOCOL_ERROR","data":{"code":"PROTOCOL_ERROR","message":"frame is not a JSON object"}}
+[INFO] server closed the connection
