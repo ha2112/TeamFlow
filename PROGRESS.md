@@ -47,6 +47,8 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | 2026-12-07 | Client is a terminal CLI | HA | User answer |
 | 2026-12-07 | Storage is SQLite | HA | User answer |
 | 2026-12-07 | Protocol follows `Network prog.pdf` (length-prefixed JSON, REQ/RES/EVENT, separate file socket) | — | Design slides 15–17 |
+| 2026-12-08 | Client and server print every frame unaltered, before send and on receipt, from `common/frame.c`; console shows raw passwords, log file stays redacted | HA | Lecturer's progress-demo note; PLAN.md §4 rule 8 |
+| 2026-12-08 | Progress demo targets end of M2; fallback M1 + REGISTER/LOGIN | HA | PLAN.md §6 Progress demo |
 
 ## Open questions
 
@@ -56,9 +58,11 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | D2 | TLS from start or added in M4 | open (plan assumes M4) |
 | D3 | Deadline / demo date | open |
 | D4 | Demo OS: macOS or Linux lab machines | open |
+| D5 | Progress-demo date | open |
 
 ## Session log (newest first)
 
+- 2026-12-08 — PLAN.md: added message-printing rule (both sides, raw, before send / on receipt), progress-demo target (end of M2) and fallback, D5 demo date.
 - 2026-12-08 — M0 on branch `HA`: protocol.h, Makefile, cJSON, schema.sql, stubs, schema test. `make` clean, `make test` 11/11 PASS on macOS.
 - 2026-12-08 — Added .gitignore (build outputs, SQLite DB, logs, uploaded-file storage, CLAUDE.md kept local).
 - 2026-12-07 — Added CLAUDE.md so agents read PLAN.md/PROGRESS.md first and update PROGRESS.md with each change.

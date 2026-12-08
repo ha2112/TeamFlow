@@ -23,6 +23,7 @@ Progress is tracked in [PROGRESS.md](./PROGRESS.md). This file is the plan; chan
 | Errors | Error codes + connection policy (keep vs close) | design 31, 32 |
 | Concurrency | `select()` + bounded worker jobs; one writer per socket; queue limits | design 11; proposal 4 |
 | Logging | Server logs every received and sent message, credentials redacted | design 7, 21; proposal 4 |
+| Message printing | Client **and** server print every message: just before sending and as soon as it is received, unaltered (no cutting, merging or editing) | Lecturer's progress-demo note (2026-12-08) |
 | Security | TLS on main and file sockets | design 10, 17, 33 |
 | Demo | Two clients: shared task update, chat, file, video call | proposal 5 |
 
@@ -47,6 +48,7 @@ Reused patterns from class code (`multi-thread tcp/chat-server.c`, `chat-client.
 | D2 | TLS from day one or added at the end? | M4 | Plaintext first behind a `conn_read/conn_write` wrapper, OpenSSL in M4. Note: with `select()`, check `SSL_pending()` before waiting again. |
 | D3 | Deadline / demo date | Now | Plan below uses relative weeks; fill dates in PROGRESS.md. |
 | D4 | Target OS for the demo (macOS vs Linux lab machines) | M1 | Build and run CI-style checks on both if possible; avoid macOS-only or Linux-only calls. |
+| D5 | Progress-demo date | Now | Decides whether we show the M2 target or the fallback (§6, Progress demo). |
 
 ## 4. Architecture
 
@@ -71,6 +73,11 @@ Server rules (from design 11, 16, 30, 31 and proposal 4):
 5. **Commit before notify**: DB transaction commits, then RES to requester, then EVENT to other authorized sessions.
 6. **Idempotency**: table `operations(operation_id, user_id, type, payload_hash, result_json, created_at)` written in the same transaction as the mutation; a repeat returns the cached result; same id + different payload → `IDEMPOTENCY_CONFLICT`.
 7. **Disconnect**: remove from session/project maps, revoke transfer grants, drop refcount, close.
+8. **Message printing (client and server)**: `common/frame.c` prints every frame on stdout, so both sides do it the same way:
+   - **send**: right after encoding, before the first `send_all()`; **receive**: as soon as a complete frame is cut from the buffer, before JSON parsing.
+   - Format: `[SEND fd=5 len=57] <JSON bytes exactly as on the wire>` / `[RECV fd=5 len=57] ...`. The 4-byte prefix is binary, so it is shown as `len=`; the JSON is never cut, re-formatted or redacted.
+   - A frame rejected for its length (0 or > 256 KiB) is printed as `[RECV fd=5 len=N REJECTED]`, since its body is never read.
+   - Console shows raw messages, passwords included (use throwaway demo passwords). The server **log file** keeps the redaction from design slide 21.
 
 Code layout (created in M0):
 ```
@@ -122,20 +129,32 @@ Weeks are relative (fill real dates in PROGRESS.md once D3 is known). Each task 
 ### M1 — Networking foundation (week 1–2) — proposal step 1
 | Task | Owner | Verify |
 | --- | --- | --- |
-| `frame.c`: encode, incremental decode, length validation | ĐC | `tests/test_frame`: split frames, two frames in one buffer, 1-byte-at-a-time, N=0, N>256 KiB |
+| `frame.c`: encode, incremental decode, length validation, SEND/RECV printing (server rule 8) | ĐC | `tests/test_frame`: split frames, two frames in one buffer, 1-byte-at-a-time, N=0, N>256 KiB; printed JSON is byte-identical to the frame body |
 | `rawclient`: read JSON lines from stdin, send as frames, print frames received | ĐC | Talks to server PING |
 | Server: listener, `select()` loop, per-conn buffers, bounded pool, BUSY, send mutex, logging, disconnect cleanup, `PING` → `{server_time}` | HA | Two rawclients at once; flood from one doesn't stall the other; kill a client → resources freed (log line); pool size 1 + queue 1 → BUSY seen |
-| Client core: connect, receive thread, pending-request table, prints RES/EVENT, idle PING | ĐC | Client shows PING RES; server log shows both directions |
+| Client core: connect, receive thread, pending-request table, prints RES/EVENT, idle PING | ĐC | Client and server consoles each show `[SEND]` then the peer's `[RECV]` with the same bytes for PING; server log shows both directions |
 
 ### M2 — Core workflow (week 3–4) — proposal step 2
 | Task | Owner | Verify |
 | --- | --- | --- |
 | `db.c` wrapper (one connection, mutex, `BEGIN IMMEDIATE`), idempotency helper | HA | Same `operation_id` twice → one row, same result |
-| REGISTER / LOGIN / LOGOUT, PBKDF2, GUEST/AUTHENTICATED state (design 33) | HA | Wrong password → `INVALID_CREDENTIALS`; protected REQ as guest → `NOT_LOGGED_IN`; log shows password redacted |
+| REGISTER / LOGIN / LOGOUT, PBKDF2, GUEST/AUTHENTICATED state (design 33) | HA | Wrong password → `INVALID_CREDENTIALS`; protected REQ as guest → `NOT_LOGGED_IN`; console shows the raw LOGIN frame, log file shows password redacted |
 | CREATE_PROJECT, INVITE_MEMBER, LIST_INVITATIONS, RESPOND_INVITE, LIST_PROJECTS, GET_PROJECT(_MEMBERS); events INVITATION_CREATED, MEMBER_JOINED | HA | Script: A creates, invites B, B accepts → A sees MEMBER_JOINED; non-owner invite → `PERMISSION_DENIED`; second accept → `INVITATION_NOT_PENDING` |
 | CREATE_TASK, UPDATE_TASK, SET_TASK_STATUS, GET_TASKS/GET_TASK; versions; TASK_CREATED/UPDATED push | ĐC | Stale `expected_version` → `VERSION_CONFLICT` and no change; non-member → `PERMISSION_DENIED`, no EVENT; assignee outside project rejected; start > due rejected |
 | Client commands for all of the above | ĐC (tasks), HA (auth/projects) | Manual two-terminal run |
 | **D1 video spike** (throwaway): two machines exchange live video with the chosen approach | ĐC | Recorded proof it works on our laptops before M4 starts |
+
+### Progress demo — target: end of M2
+Lecturer's rule: prove the designed protocol is implemented by printing every client/server message, unaltered, before sending and on receipt (server rule 8).
+
+| Item | Detail |
+| --- | --- |
+| Target | End of M2: covers REQ/RES/EVENT, server push, error codes, `operation_id`, `expected_version` |
+| Fallback (demo before M2 is done) | M1 + REGISTER/LOGIN/LOGOUT: shows framing and the GUEST/AUTHENTICATED states (slides 33, 36) |
+| Setup | Three terminals from a clean DB: server, client A, client B; every console prints `[SEND]`/`[RECV]` |
+| Script | Follow sequence diagrams slides 36–38 step by step: register + login both → A creates project, invites B → B accepts (A gets MEMBER_JOINED) → A creates task (B gets TASK_CREATED) → B sets status (A gets TASK_UPDATED) |
+| Error cases | Guest request → `NOT_LOGGED_IN`; wrong password → `INVALID_CREDENTIALS`; non-owner invite → `PERMISSION_DENIED`; stale version → `VERSION_CONFLICT`; same `operation_id` twice → cached result |
+| Verify | Dry run twice; for each step, the sender's `[SEND]` bytes match the receiver's `[RECV]` bytes |
 
 ### M3 — Collaboration (week 5–6) — proposal step 3
 | Task | Owner | Verify |
@@ -167,5 +186,6 @@ Weeks are relative (fill real dates in PROGRESS.md once D3 is known). Each task 
 | Video in a C terminal app is much harder than everything else | D1 decided now, spike in M2, M4 has slack; demo the rest even if media slips |
 | TLS + `select()` subtleties | Wrapper from M1, TLS added last (D2) |
 | Deadlocks between sessions lock, conn send lock, DB mutex | Fixed lock order: sessions → conn; never send while holding sessions or DB lock |
+| Printing 32 KiB base64 file chunks unaltered floods the console | Demo files with tiny files; printing is never truncated |
 | Both editing `protocol.h` / `dispatch.c` | Small separate commits, tell each other |
 | macOS vs Linux differences (OpenSSL path, `SO_NOSIGPIPE`) | `Makefile` uses `pkg-config`; test on both (D4) |
