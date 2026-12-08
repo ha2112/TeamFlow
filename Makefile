@@ -8,13 +8,13 @@ CRYPTO_LIBS := $(shell pkg-config --libs libcrypto)
 SQLITE_CFLAGS := $(shell pkg-config --cflags sqlite3)
 SQLITE_LIBS := $(shell pkg-config --libs sqlite3)
 
-COMMON_OBJS := common/cJSON.o
-SERVER_OBJS := server/main.o
+COMMON_OBJS := common/cJSON.o common/frame.o
+SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o
 CLIENT_OBJS := client/main.o
 
 .PHONY: all test clean
 
-all: server/server client/client
+all: server/server client/client tools/rawclient
 
 server/server: $(SERVER_OBJS) $(COMMON_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(SQLITE_LIBS) $(CRYPTO_LIBS) -lpthread
@@ -22,17 +22,31 @@ server/server: $(SERVER_OBJS) $(COMMON_OBJS)
 client/client: $(CLIENT_OBJS) $(COMMON_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ -lpthread
 
-server/%.o: server/%.c common/protocol.h
+tools/rawclient: tools/rawclient.o common/frame.o
+	$(CC) $(CFLAGS) -o $@ $^
+
+tests/test_frame: tests/test_frame.o common/frame.o
+	$(CC) $(CFLAGS) -o $@ $^
+
+server/%.o: server/%.c server/*.h common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SQLITE_CFLAGS) $(CRYPTO_CFLAGS) -c -o $@ $<
 
-client/%.o: client/%.c common/protocol.h
+client/%.o: client/%.c common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-common/%.o: common/%.c
+common/%.o: common/%.c common/*.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-test: all
+tools/%.o: tools/%.c common/protocol.h common/frame.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+tests/%.o: tests/%.c common/protocol.h common/frame.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+test: all tests/test_frame
 	sh tests/test_schema.sh
+	./tests/test_frame
+	sh tests/test_net.sh
 
 clean:
-	rm -f server/server client/client */*.o
+	rm -f server/server client/client tools/rawclient tests/test_frame */*.o

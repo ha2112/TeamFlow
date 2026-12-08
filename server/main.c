@@ -1,15 +1,66 @@
-// M0 stub: proves the server links against cJSON, SQLite and OpenSSL.
-#include <openssl/crypto.h>
-#include <sqlite3.h>
+// TeamFlow server: select() I/O thread + bounded worker pool (PLAN.md §4).
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
-#include "cJSON.h"
+#include "dispatch.h"
+#include "log.h"
+#include "net.h"
+#include "pool.h"
 #include "protocol.h"
 
-int main(void)
+static void usage(const char *prog)
 {
-    printf("TeamFlow server (stub) port=%d\n", TF_DEFAULT_PORT);
-    printf("cJSON %s, SQLite %s, %s\n", cJSON_Version(), sqlite3_libversion(),
-           OpenSSL_version(OPENSSL_VERSION));
-    return 0;
+    fprintf(stderr,
+            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-d delay_ms]\n"
+            "  -p  listen port (default %d)\n"
+            "  -w  worker threads (default 8)\n"
+            "  -q  job queue capacity (default 256)\n"
+            "  -l  log file (default server.log)\n"
+            "  -d  test hook: each worker sleeps delay_ms before a job (default 0)\n",
+            prog, TF_DEFAULT_PORT);
+}
+
+int main(int argc, char **argv)
+{
+    int port = TF_DEFAULT_PORT, workers = 8, queue = 256, delay_ms = 0;
+    const char *log_path = "server.log";
+
+    int opt;
+    while ((opt = getopt(argc, argv, "p:w:q:l:d:h")) != -1)
+    {
+        switch (opt)
+        {
+        case 'p': port = atoi(optarg); break;
+        case 'w': workers = atoi(optarg); break;
+        case 'q': queue = atoi(optarg); break;
+        case 'l': log_path = optarg; break;
+        case 'd': delay_ms = atoi(optarg); break;
+        default: usage(argv[0]); return opt == 'h' ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+    }
+    if (port <= 0 || port > 65535 || workers < 1 || queue < 1 || delay_ms < 0)
+    {
+        usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    // Line-buffered so [INFO] lines and printed frames keep their order in a file too.
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    signal(SIGPIPE, SIG_IGN); // a vanished peer must not kill the server
+
+    if (log_open(log_path) < 0)
+    {
+        perror(log_path);
+        return EXIT_FAILURE;
+    }
+    log_line("server start: workers=%d queue=%d delay_ms=%d", workers, queue, delay_ms);
+
+    if (pool_start(workers, queue, delay_ms, dispatch_job) < 0)
+    {
+        fprintf(stderr, "cannot start worker pool\n");
+        return EXIT_FAILURE;
+    }
+    return net_run(port) < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
