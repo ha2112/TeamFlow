@@ -13,15 +13,16 @@ Plan: [PLAN.md](./PLAN.md). Team: Trịnh Hồng Anh (HA), Phạm Đức Cườn
 
 ## Current state
 
-- **Phase:** Planning done; M0 not started.
-- **Code:** none yet. No build or test commands exist.
-- **Next step:** settle D1 (video) and D3 (deadline), then start M0.
+- **Phase:** M0 done on branch `HA` (macOS only); waiting for ĐC's review and a build on his machine. M1 next.
+- **Code:** `common/protocol.h`, vendored cJSON 1.7.18, `schema.sql`, stub `server` / `client` that only print and exit. No networking yet.
+- **Commands:** `make` builds `server/server` and `client/client`; `make test` runs `tests/test_schema.sh`. Needs `pkg-config`, OpenSSL (libcrypto) and SQLite 3 dev files.
+- **Next step:** ĐC reviews M0 and runs `make && make test` on his laptop (D4); settle D1 and D3; start M1.
 
 ## Milestone status
 
 | Milestone | Owner(s) | Status | Evidence |
 | --- | --- | --- | --- |
-| M0 Contract and skeleton | both | todo | — |
+| M0 Contract and skeleton | both | verified (macOS) | `make` builds with 0 warnings; `make test` 11/11 PASS (2026-12-08, Apple clang 21, SQLite 3.54.0, OpenSSL 4.1.0). Not yet built on ĐC's machine. |
 | M1 Networking foundation | HA server, ĐC frame/client | todo | — |
 | M2 Core workflow (+ D1 spike) | HA auth/projects, ĐC tasks/spike | todo | — |
 | M3 Collaboration | ĐC chat/Gantt, HA files | todo | — |
@@ -34,9 +35,9 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 | Task | Owner | Status | Evidence / notes |
 | --- | --- | --- | --- |
-| `common/protocol.h` from design slides 15–32 | both | todo | |
-| Makefile, layout, vendored cJSON | HA | todo | |
-| `schema.sql` | HA | todo | |
+| `common/protocol.h` from design slides 15–32 | HA (ĐC to review) | done | Each group cites its slide. Assumptions marked `ASSUMPTION`: port 3000, one port for main and file sockets, RTC event names reuse request names. |
+| Makefile, layout, vendored cJSON | HA | verified | cJSON v1.7.18 (+ MIT license) from github.com/DaveGamble/cJSON; stubs print `cJSON 1.7.18, SQLite 3.54.0, OpenSSL 4.1.0` and `{"kind":"REQ","id":1,"type":"PING","data":{}}`. |
+| `schema.sql` | HA | verified | `make test`: non-member assignee, start > due, bad status, duplicate membership/username/operation_id, bad invite status and file > 10 MiB are each rejected by the intended constraint. Assumed values: member_role OWNER/MEMBER, call status ACTIVE/ENDED. |
 
 ## Decision log
 
@@ -58,6 +59,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-08 — M0 on branch `HA`: protocol.h, Makefile, cJSON, schema.sql, stubs, schema test. `make` clean, `make test` 11/11 PASS on macOS.
 - 2026-12-08 — Added .gitignore (build outputs, SQLite DB, logs, uploaded-file storage, CLAUDE.md kept local).
 - 2026-12-07 — Added CLAUDE.md so agents read PLAN.md/PROGRESS.md first and update PROGRESS.md with each change.
 - 2026-12-07 — Agent read both PDFs and the class C exercises (`../../test/network prog`), wrote PLAN.md and this file. No code yet. Note: `Network prog.pdf` replaced an earlier `Network prog design.pdf` that described a cinema booking app; this plan uses only the new file. `AGENT.md` / `AGENTS.md` were already deleted in the working tree and were left as is.
