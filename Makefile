@@ -12,7 +12,7 @@ COMMON_OBJS := common/cJSON.o common/frame.o
 SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
                server/db.o server/session.o server/password.o server/request.o \
                server/h_auth.o server/h_project.o server/h_task.o
-CLIENT_OBJS := client/main.o
+CLIENT_OBJS := client/main.o client/conn.o client/render.o client/cli.o
 
 .PHONY: all test clean
 
@@ -33,7 +33,7 @@ tests/test_frame: tests/test_frame.o common/frame.o
 server/%.o: server/%.c server/*.h common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SQLITE_CFLAGS) $(CRYPTO_CFLAGS) -c -o $@ $<
 
-client/%.o: client/%.c common/protocol.h common/frame.h
+client/%.o: client/%.c $(wildcard client/*.h) common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 common/%.o: common/%.c common/*.h
