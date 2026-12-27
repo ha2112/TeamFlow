@@ -16,6 +16,8 @@
 #include "frame.h"
 #include "protocol.h"
 #include "render.h"
+#include "transfer.h"
+#include "util.h"
 
 #define MAX_PENDING 64
 
@@ -27,15 +29,11 @@ static atomic_int quitting;
 static pthread_t receiver_tid;
 static pthread_t pinger_tid;
 
-static struct
-{
-    long long id;
-    char type[32];
-} pending[MAX_PENDING];
+static PendingReq pending[MAX_PENDING];
 static long long next_id = 1;
 static pthread_mutex_t pending_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-int client_pending_take(long long id, char *type_out, size_t size)
+int client_pending_take(long long id, PendingReq *out)
 {
     int found = 0;
     pthread_mutex_lock(&pending_mutex);
@@ -43,8 +41,8 @@ int client_pending_take(long long id, char *type_out, size_t size)
     {
         if (pending[i].id == id)
         {
-            snprintf(type_out, size, "%s", pending[i].type);
-            pending[i].id = 0;
+            *out = pending[i];
+            memset(&pending[i], 0, sizeof(pending[i]));
             found = 1;
             break;
         }
@@ -53,7 +51,7 @@ int client_pending_take(long long id, char *type_out, size_t size)
     return found;
 }
 
-long long client_send(const char *type, cJSON *data)
+long long client_send_opts(const char *type, cJSON *data, ReqOpts opts)
 {
     pthread_mutex_lock(&pending_mutex);
     int slot = -1;
@@ -63,8 +61,14 @@ long long client_send(const char *type, cJSON *data)
     long long id = slot >= 0 ? next_id++ : -1;
     if (slot >= 0)
     {
+        memset(&pending[slot], 0, sizeof(pending[slot]));
         pending[slot].id = id;
         snprintf(pending[slot].type, sizeof(pending[slot].type), "%s", type);
+        pending[slot].want_gantt = opts.want_gantt;
+        pending[slot].ref_id = opts.ref_id;
+        pending[slot].ref_size = opts.ref_size;
+        if (opts.path)
+            snprintf(pending[slot].path, sizeof(pending[slot].path), "%s", opts.path);
     }
     pthread_mutex_unlock(&pending_mutex);
     if (id < 0)
@@ -96,30 +100,18 @@ long long client_send(const char *type, cJSON *data)
     return id;
 }
 
-// Random UUID v4 for operation_id (design slide 19).
-static void new_uuid(char out[37])
+long long client_send(const char *type, cJSON *data)
 {
-    unsigned char b[16];
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f == NULL || fread(b, 1, sizeof(b), f) != sizeof(b))
-    {
-        for (int i = 0; i < 16; i++)
-            b[i] = (unsigned char)rand();
-    }
-    if (f)
-        fclose(f);
-    b[6] = (unsigned char)((b[6] & 0x0F) | 0x40); // version 4
-    b[8] = (unsigned char)((b[8] & 0x3F) | 0x80); // variant
-    snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2],
-             b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+    return client_send_opts(type, data, (ReqOpts){0});
 }
 
-long long client_send_mutation(const char *type, cJSON *data)
+long long client_send_mutation(const char *type, cJSON *data, long long ref_id)
 {
     char op[37];
-    new_uuid(op);
+    if (tf_uuid_v4(op) < 0)
+        snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
     cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
-    return client_send(type, data);
+    return client_send_opts(type, data, (ReqOpts){.ref_id = ref_id});
 }
 
 static void *receive_thread(void *unused)
@@ -138,7 +130,7 @@ static void *receive_thread(void *unused)
             if (atomic_load(&quitting))
                 return NULL;
             printf("Server disconnected\n");
-            exit(EXIT_SUCCESS); // reconnect comes in M4
+            exit(EXIT_SUCCESS);
         }
         if (frame_buf_append(&buf, chunk, (size_t)n) < 0)
             exit(EXIT_FAILURE);
@@ -160,7 +152,6 @@ static void *receive_thread(void *unused)
     }
 }
 
-// PING after 30 s without sending; give up after 90 s without hearing back (design slide 30).
 static void *ping_thread(void *unused)
 {
     (void)unused;
@@ -174,7 +165,7 @@ static void *ping_thread(void *unused)
             client_send(TF_REQ_PING, NULL);
         if (now - atomic_load(&last_recv) >= TF_PING_TIMEOUT_SEC)
         {
-            printf("No reply from server for %d s, closing (reconnect comes in M4)\n", TF_PING_TIMEOUT_SEC);
+            printf("No reply from server for %d s, closing\n", TF_PING_TIMEOUT_SEC);
             exit(EXIT_FAILURE);
         }
     }
@@ -200,6 +191,7 @@ int client_conn_start(const char *host, int port)
         server_fd = -1;
         return -1;
     }
+    transfer_init(host, port);
     atomic_store(&last_send, (long)time(NULL));
     atomic_store(&last_recv, (long)time(NULL));
     pthread_create(&receiver_tid, NULL, receive_thread, NULL);
@@ -209,9 +201,9 @@ int client_conn_start(const char *host, int port)
 
 void client_conn_stop(void)
 {
-    // Give replies already on the way a moment to print, then leave.
     struct timespec ts = {0, 300000000L};
     nanosleep(&ts, NULL);
+    transfer_wait_all();
     atomic_store(&quitting, 1);
     shutdown(server_fd, SHUT_RDWR);
     pthread_join(receiver_tid, NULL);

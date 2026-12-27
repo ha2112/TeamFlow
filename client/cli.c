@@ -4,11 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "cJSON.h"
 #include "conn.h"
+#include "gantt.h"
 #include "protocol.h"
-#include "render.h"
+#include "util.h"
 
 void cli_help(void)
 {
@@ -17,15 +19,18 @@ void cli_help(void)
            "  projects                           project <project_id>            members <project_id>\n"
            "  newproject <name>                  invite <project_id> <user_id>\n"
            "  invites [PENDING|ACCEPTED|DECLINED]  accept <invitation_id>        decline <invitation_id>\n"
-           "  tasks <project_id>                 task <task_id>\n"
+           "  tasks <project_id>                 task <task_id>                  gantt <project_id|off>\n"
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
            "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
            "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
+           "  chat <project_id> <text>           history <project_id> [after_message_id]\n"
+           "  dm <user_id> <text>                dmhistory <user_id> [after_message_id]\n"
+           "  comment <task_id> <text>           comments <task_id>\n"
+           "  upload <task_id> <local_path>      download <file_id> <save_path>   tstatus <upload_id>\n"
            "  ping   help   quit\n");
 }
 
-// Splits line into at most max words; the last word keeps the rest of the line.
-static int split(char *line, char **words, int max)
+static int split_words(char *line, char **words, int max)
 {
     int n = 0;
     char *p = line;
@@ -46,7 +51,6 @@ static int split(char *line, char **words, int max)
     return n;
 }
 
-// Parses a positive id; prints an error and returns 0 if invalid.
 static long long parse_id(const char *s, const char *what)
 {
     char *end;
@@ -66,7 +70,6 @@ static cJSON *with_id(const char *key, long long id)
     return data;
 }
 
-// "-" means JSON null (no date / no assignee).
 static void add_optional_text(cJSON *o, const char *key, const char *value)
 {
     if (strcmp(value, "-") == 0)
@@ -75,14 +78,17 @@ static void add_optional_text(cJSON *o, const char *key, const char *value)
         cJSON_AddStringToObject(o, key, value);
 }
 
-// Words each command takes; its last word keeps the rest of the line (names, titles, passwords).
 static int word_count(const char *line)
 {
     static const struct
     {
         const char *cmd;
         int words;
-    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}};
+    } counts[] = {
+        {"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
+        {"edit", 4}, {"chat", 3}, {"dm", 3}, {"comment", 3},
+        {"upload", 3}, {"download", 3},
+    };
     while (*line == ' ')
         line++;
     size_t len = strcspn(line, " ");
@@ -95,7 +101,7 @@ static int word_count(const char *line)
 void cli_run_line(char *line)
 {
     char *w[6];
-    int n = split(line, w, word_count(line));
+    int n = split_words(line, w, word_count(line));
     if (n == 0)
         return;
     const char *cmd = w[0];
@@ -139,7 +145,7 @@ void cli_run_line(char *line)
         NEED(2, "newproject <name>");
         cJSON *data = cJSON_CreateObject();
         cJSON_AddStringToObject(data, "name", w[1]);
-        client_send_mutation(TF_REQ_CREATE_PROJECT, data);
+        client_send_mutation(TF_REQ_CREATE_PROJECT, data, 0);
     }
     else if (strcmp(cmd, "invite") == 0)
     {
@@ -149,7 +155,7 @@ void cli_run_line(char *line)
             return;
         cJSON *data = with_id("project_id", id);
         cJSON_AddNumberToObject(data, "user_id", (double)user);
-        client_send_mutation(TF_REQ_INVITE_MEMBER, data);
+        client_send_mutation(TF_REQ_INVITE_MEMBER, data, 0);
     }
     else if (strcmp(cmd, "invites") == 0)
     {
@@ -165,7 +171,7 @@ void cli_run_line(char *line)
             return;
         cJSON *data = with_id("invitation_id", id);
         cJSON_AddBoolToObject(data, "accept", strcmp(cmd, "accept") == 0);
-        client_send_mutation(TF_REQ_RESPOND_INVITE, data);
+        client_send_mutation(TF_REQ_RESPOND_INVITE, data, 0);
     }
     else if (strcmp(cmd, "task") == 0)
     {
@@ -193,7 +199,7 @@ void cli_run_line(char *line)
             }
             cJSON_AddNumberToObject(data, "assignee_id", (double)user);
         }
-        client_send_mutation(TF_REQ_CREATE_TASK, data);
+        client_send_mutation(TF_REQ_CREATE_TASK, data, id);
     }
     else if (strcmp(cmd, "status") == 0 || strcmp(cmd, "edit") == 0)
     {
@@ -202,7 +208,7 @@ void cli_run_line(char *line)
                                        : "edit <task_id> <title|description|assignee|start|due> <value|->");
         if ((id = parse_id(w[1], "task_id")) == 0)
             return;
-        long long version = is_status && n > 3 ? parse_id(w[3], "expected_version") : render_known_version(id);
+        long long version = is_status && n > 3 ? parse_id(w[3], "expected_version") : gantt_known_version(id);
         if (version == 0)
         {
             printf("Version of task %lld unknown: run 'task %lld' first or give it\n", id, id);
@@ -213,7 +219,7 @@ void cli_run_line(char *line)
         if (is_status)
         {
             cJSON_AddStringToObject(data, "status", w[2]);
-            client_send_mutation(TF_REQ_SET_TASK_STATUS, data);
+            client_send_mutation(TF_REQ_SET_TASK_STATUS, data, 0);
             return;
         }
         const char *field = w[2], *value = w[3];
@@ -233,7 +239,107 @@ void cli_run_line(char *line)
             cJSON_Delete(data);
             return;
         }
-        client_send_mutation(TF_REQ_UPDATE_TASK, data);
+        client_send_mutation(TF_REQ_UPDATE_TASK, data, 0);
+    }
+    else if (strcmp(cmd, "chat") == 0 || strcmp(cmd, "dm") == 0)
+    {
+        int is_dm = strcmp(cmd, "dm") == 0;
+        NEED(3, is_dm ? "dm <user_id> <text>" : "chat <project_id> <text>");
+        if ((id = parse_id(w[1], is_dm ? "user_id" : "project_id")) == 0)
+            return;
+        cJSON *data = with_id(is_dm ? "recipient_id" : "project_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        client_send_mutation(is_dm ? TF_REQ_SEND_DM : TF_REQ_SEND_CHAT, data, id);
+    }
+    else if (strcmp(cmd, "history") == 0 || strcmp(cmd, "dmhistory") == 0)
+    {
+        int is_dm = strcmp(cmd, "dmhistory") == 0;
+        NEED(2, is_dm ? "dmhistory <user_id> [after_message_id]" : "history <project_id> [after_message_id]");
+        if ((id = parse_id(w[1], is_dm ? "user_id" : "project_id")) == 0)
+            return;
+        cJSON *data = with_id(is_dm ? "peer_id" : "project_id", id);
+        if (n > 2)
+        {
+            char *end;
+            long long after = strtoll(w[2], &end, 10);
+            if (*w[2] == '\0' || *end != '\0' || after < 0)
+            {
+                printf("after_message_id must be a non-negative number\n");
+                cJSON_Delete(data);
+                return;
+            }
+            cJSON_AddNumberToObject(data, "after_message_id", (double)after);
+        }
+        client_send_opts(is_dm ? TF_REQ_GET_DM_HISTORY : TF_REQ_GET_CHAT_HISTORY,
+                         data, (ReqOpts){.ref_id = id});
+    }
+    else if (strcmp(cmd, "comment") == 0)
+    {
+        NEED(3, "comment <task_id> <text>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        client_send_mutation(TF_REQ_ADD_COMMENT, data, 0);
+    }
+    else if (strcmp(cmd, "comments") == 0)
+    {
+        NEED(2, "comments <task_id>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        client_send(TF_REQ_GET_COMMENTS, with_id("task_id", id));
+    }
+    else if (strcmp(cmd, "gantt") == 0)
+    {
+        NEED(2, "gantt <project_id|off>");
+        if (strcmp(w[1], "off") == 0)
+        {
+            gantt_set_active(0);
+            printf("   GANTT auto-refresh disabled\n");
+            return;
+        }
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        gantt_set_active(id);
+        client_send_opts(TF_REQ_GET_TASKS, with_id("project_id", id), (ReqOpts){.want_gantt = 1});
+    }
+    else if (strcmp(cmd, "upload") == 0)
+    {
+        NEED(3, "upload <task_id> <local_path>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        struct stat st;
+        if (stat(w[2], &st) < 0 || !S_ISREG(st.st_mode))
+        {
+            printf("Cannot read regular file '%s'\n", w[2]);
+            return;
+        }
+        const char *base = strrchr(w[2], '/');
+        base = base ? base + 1 : w[2];
+        char op[37];
+        if (tf_uuid_v4(op) < 0)
+            snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddStringToObject(data, "file_name", base);
+        cJSON_AddNumberToObject(data, "size", (double)st.st_size);
+        cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
+        client_send_opts(TF_REQ_UPLOAD_FILE, data,
+                         (ReqOpts){.ref_id = id, .ref_size = (long long)st.st_size, .path = w[2]});
+    }
+    else if (strcmp(cmd, "download") == 0)
+    {
+        NEED(3, "download <file_id> <save_path>");
+        if ((id = parse_id(w[1], "file_id")) == 0)
+            return;
+        client_send_opts(TF_REQ_DOWNLOAD_FILE, with_id("file_id", id),
+                         (ReqOpts){.ref_id = id, .path = w[2]});
+    }
+    else if (strcmp(cmd, "tstatus") == 0)
+    {
+        NEED(2, "tstatus <upload_id>");
+        if ((id = parse_id(w[1], "upload_id")) == 0)
+            return;
+        client_send(TF_REQ_GET_TRANSFER_STATUS, with_id("upload_id", id));
     }
     else
         printf("Unknown command '%s' (type help)\n", cmd);
