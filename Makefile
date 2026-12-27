@@ -50,6 +50,7 @@ test: all tests/test_frame
 	./tests/test_frame
 	sh tests/test_net.sh
 	sh tests/test_m2.sh
+	sh tests/test_m4_reconnect.sh
 
 clean:
 	rm -f server/server client/client tools/rawclient tests/test_frame */*.o
