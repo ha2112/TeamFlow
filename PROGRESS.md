@@ -48,6 +48,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Projects + invitations, INVITATION_CREATED / MEMBER_JOINED | HA | verified | `tests/test_m2.sh`: create, replay same operation_id (one row), IDEMPOTENCY_CONFLICT; invite pushes INVITATION_CREATED to bob; accept pushes MEMBER_JOINED to alice and saves membership; second answer INVITATION_NOT_PENDING; non-owner invite PERMISSION_DENIED; someone else's invitation NOT_FOUND. |
 | Tasks + versions, TASK_CREATED / TASK_UPDATED | ĐC (written by HA's agent) | verified | `tests/test_m2.sh`: create v1 pushes TASK_CREATED; status v1 to v2 pushes TASK_UPDATED; stale version VERSION_CONFLICT with no change; bad status INVALID_STATUS; non-member assignee, start after due, 2026-02-30 rejected; patch v2 to v3; outsider gets PERMISSION_DENIED and no EVENTs; requester gets RES, not its own EVENT. |
 | Client commands for M2 | ĐC (written by HA's agent) | verified | `tests/test_m2.sh` part 3 drives `client/client`: register, login, newproject with spaces, newtask with dates, status and edit using cached versions, UUID v4 operation_ids. |
+| Access-control (ACL) test sweep | ĐC | verified | `tests/test_acl.sh` 14/14 PASS: all 13 protected actions as guest (`NOT_LOGGED_IN`), outsider cross-project & invitation checks (`PERMISSION_DENIED`/`NOT_FOUND`, 0 leaks, 0 `EVENT`s), and non-owner `INVITE_MEMBER` (`PERMISSION_DENIED`). |
 
 ## Decision log
 
@@ -73,6 +74,8 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | D5 | Progress-demo date | open |
 
 ## Session log (newest first)
+
+- 2026-12-27 — `dc/m4-acl`: added comprehensive access-control sweep `tests/test_acl.sh` covering guest, outsider, and non-owner enforcement; 14/14 PASS.
 
 - 2026-12-08 — First two-machine run: on campus Wi-Fi ĐC got "No route to host" and no ping (client isolation; server listening on `*:3000`, local `nc` to the LAN IP succeeded). On a phone hotspot ĐC connected. Demo plan: phone hotspot, single-laptop fallback (DEMO-SCRIPT.md).
 - 2026-12-08 — M2, deck and WebRTC decision committed (912b576) and pushed; `main` = `HA`. Live demo route written to `docs/demo/DEMO-SCRIPT.md`, rehearsed with two real clients on a scratch server (all 5 expected errors, pushes and log redaction seen).
