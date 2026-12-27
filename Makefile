@@ -8,11 +8,11 @@ SSL_LIBS := $(shell pkg-config --libs libssl libcrypto)
 SQLITE_CFLAGS := $(shell pkg-config --cflags sqlite3)
 SQLITE_LIBS := $(shell pkg-config --libs sqlite3)
 
-COMMON_OBJS := common/cJSON.o common/frame.o common/tls.o
+COMMON_OBJS := common/cJSON.o common/frame.o common/util.o common/tls.o
 SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
-               server/db.o server/session.o server/password.o server/request.o \
-               server/h_auth.o server/h_project.o server/h_task.o
-CLIENT_OBJS := client/main.o
+               server/db.o server/session.o server/password.o server/request.o server/sfu.o \
+               server/h_auth.o server/h_project.o server/h_task.o server/h_chat.o server/h_comment.o server/h_dm.o server/h_file.o server/h_call.o
+CLIENT_OBJS := client/main.o client/conn.o client/render.o client/cli.o client/gantt.o client/transfer.o
 
 .PHONY: all test clean
 
@@ -30,10 +30,10 @@ tools/rawclient: tools/rawclient.o common/frame.o
 tests/test_frame: tests/test_frame.o common/frame.o
 	$(CC) $(CFLAGS) -o $@ $^
 
-server/%.o: server/%.c server/*.h common/protocol.h common/frame.h common/tls.h
+server/%.o: server/%.c server/*.h common/protocol.h common/frame.h common/util.h common/tls.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SQLITE_CFLAGS) $(SSL_CFLAGS) -c -o $@ $<
 
-client/%.o: client/%.c common/protocol.h common/frame.h common/tls.h
+client/%.o: client/%.c $(wildcard client/*.h) common/protocol.h common/frame.h common/util.h common/tls.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SSL_CFLAGS) -c -o $@ $<
 
 common/%.o: common/%.c common/*.h
@@ -50,6 +50,12 @@ test: all tests/test_frame
 	./tests/test_frame
 	sh tests/test_net.sh
 	sh tests/test_m2.sh
+	sh tests/test_m3_chat.sh
+	sh tests/test_m3_comments.sh
+	sh tests/test_m3_dm.sh
+	sh tests/test_m3_gantt.sh
+	sh tests/test_m3_file.sh
+	sh tests/test_m4_calls.sh
 	sh tests/test_m4_tls.sh
 
 clean:

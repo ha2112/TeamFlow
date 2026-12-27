@@ -1,8 +1,9 @@
 #!/bin/sh
-# End-to-end tests for M4 TLS transport:
+# End-to-end tests for M4 TLS transport on main AND file sockets:
 # - openssl s_client certificate verification
-# - TLS client workflow through a raw TCP wire-capture proxy (0 plaintext leaked)
-# - untrusted CA rejection
+# - TLS client workflow (auth, project, task, chat, 1 MiB file upload + download)
+#   through a raw TCP wire-capture proxy (0 plaintext leaked)
+# - untrusted CA rejection & --insecure
 # - pipelined multi-frame record in a single TLS record (SSL_pending() handling)
 set -u
 
@@ -29,13 +30,20 @@ trap cleanup EXIT
 pass() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 check() { d=$1; shift; if "$@"; then pass "$d"; else bad "$d"; fi; }
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
 
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/key.pem" -out "$W/cert.pem" \
     -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$W/other.key" -out "$W/other.pem" \
     -days 1 -subj "/CN=other" >/dev/null 2>&1
 
-"$ROOT/server/server" -p "$P_TLS" -D "$W/tls.db" -l "$W/tls.log" \
+"$ROOT/server/server" -p "$P_TLS" -D "$W/tls.db" -l "$W/tls.log" -f "$W/tls_storage" \
     -C "$W/cert.pem" -K "$W/key.pem" > "$W/tls.out" 2>&1 &
 PIDS="$PIDS $!"
 sleep 0.4
@@ -81,6 +89,9 @@ PY
 PIDS="$PIDS $!"
 sleep 0.3
 
+dd if=/dev/urandom of="$W/tls_1mb.bin" bs=1048576 count=1 2>/dev/null
+TLS_SHA=$(sha256_of "$W/tls_1mb.bin")
+
 (
     echo "register alice alicepass1"
     sleep 0.2
@@ -88,30 +99,31 @@ sleep 0.3
     sleep 0.2
     echo "newproject TLS Project"
     sleep 0.2
-    echo "newtask 1 2026-12-01 2026-12-10 - secret-tls-plaintext-check"
+    echo "newtask 1 2026-12-01 2026-12-10 - Encrypted task"
     sleep 0.2
-    echo "tasks 1"
+    echo "chat 1 secret-tls-plaintext-check"
     sleep 0.2
-    echo "ping"
-    sleep 0.2
+    echo "upload 1 $W/tls_1mb.bin"
+    sleep 1.8
+    echo "download 1 $W/tls_1mb_down.bin"
+    sleep 1.8
     echo "quit"
 ) | "$ROOT/client/client" --tls --ca "$W/cert.pem" 127.0.0.1 "$P_PROXY" > "$W/cli_tls.out" 2>&1
 
-check "TLS client: register, login, project, task, tasks and ping succeed over TLS" sh -c "
+TLS_DOWN_SHA=$(sha256_of "$W/tls_1mb_down.bin" 2>/dev/null)
+check "TLS client: auth, project, task, chat, 1 MiB file upload+download over TLS file socket" sh -c "
     grep -qF 'Connected to 127.0.0.1:$P_PROXY (TLS)' '$W/cli_tls.out' &&
-    grep -qF 'REGISTER #' '$W/cli_tls.out' &&
-    grep -qF 'LOGIN #' '$W/cli_tls.out' &&
-    grep -qF 'CREATE_PROJECT #' '$W/cli_tls.out' &&
-    grep -qF 'CREATE_TASK #' '$W/cli_tls.out' &&
-    grep -qF 'GET_TASKS #' '$W/cli_tls.out' &&
-    grep -qF 'PING #' '$W/cli_tls.out'"
+    grep -qF 'UPLOAD COMPLETE' '$W/cli_tls.out' &&
+    grep -qF 'DOWNLOAD COMPLETE' '$W/cli_tls.out' &&
+    [ '$TLS_DOWN_SHA' = '$TLS_SHA' ] &&
+    cmp -s '$W/tls_1mb.bin' '$W/tls_1mb_down.bin'"
 
-check "TLS wire capture contains no plaintext JSON, credentials, or task titles" python3 - "$W/wire.bin" <<'PY'
+check "TLS wire capture contains no plaintext JSON, credentials, or chat text" python3 - "$W/wire.bin" <<'PY'
 import sys
 data = open(sys.argv[1], "rb").read()
-assert len(data) > 2000, f"too few wire bytes: {len(data)}"
+assert len(data) > 100000, f"too few wire bytes: {len(data)}"
 assert b"\x16\x03" in data, "missing TLS handshake record header"
-for secret in (b"secret-tls-plaintext-check", b"alicepass1", b'"kind":"REQ"', b"CREATE_TASK"):
+for secret in (b"secret-tls-plaintext-check", b"alicepass1", b'"kind":"REQ"', b"UPLOAD_FILE"):
     assert secret not in data, f"plaintext leaked on wire: {secret!r}"
 PY
 

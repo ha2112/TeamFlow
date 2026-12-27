@@ -74,15 +74,6 @@ static int check_task_rules(Req *r, long long project_id, long long assignee, co
     return member ? 0 : req_error(r, TF_ERR_INVALID_REQUEST, "assignee %lld is not a project member", assignee);
 }
 
-// Pushes an event to all project members (the requester's connection is skipped by dispatch).
-static void push_to_project(Req *r, const char *type, long long project_id, cJSON *data)
-{
-    long long *members;
-    int n = project_member_ids(project_id, &members);
-    req_push(r, type, data, members, n);
-    free(members);
-}
-
 void h_create_task(Req *r)
 {
     long long project_id, assignee = 0;

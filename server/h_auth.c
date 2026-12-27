@@ -107,5 +107,7 @@ void h_logout(Req *r)
 {
     log_line("conn#%lu logged out user %lld", r->c->id, req_user(r));
     atomic_store(&r->c->user_id, 0); // back to GUEST
+    file_revoke_session(r->c->id);   // revoke owned transfer grants (design slide 21)
+    call_on_conn_leave(r->c);        // detach from any active call
     req_ok(r, NULL);
 }

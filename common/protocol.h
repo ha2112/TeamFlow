@@ -103,11 +103,13 @@
 #define TF_REQ_GET_TASKS "GET_TASKS"
 #define TF_REQ_GET_TASK "GET_TASK"
 
-// Chat and comments (slide 24)
+// Chat and comments (slide 24) + 1-to-1 direct messages
 #define TF_REQ_SEND_CHAT "SEND_CHAT"
 #define TF_REQ_ADD_COMMENT "ADD_COMMENT"
 #define TF_REQ_GET_CHAT_HISTORY "GET_CHAT_HISTORY"
 #define TF_REQ_GET_COMMENTS "GET_COMMENTS"
+#define TF_REQ_SEND_DM "SEND_DM"
+#define TF_REQ_GET_DM_HISTORY "GET_DM_HISTORY"
 
 // Upload: main socket, then file socket (slide 26)
 #define TF_REQ_UPLOAD_FILE "UPLOAD_FILE"
@@ -139,6 +141,7 @@
 #define TF_EV_TASK_CREATED "TASK_CREATED"
 #define TF_EV_TASK_UPDATED "TASK_UPDATED"
 #define TF_EV_CHAT_MESSAGE_CREATED "CHAT_MESSAGE_CREATED"
+#define TF_EV_DM_RECEIVED "DM_RECEIVED"
 #define TF_EV_COMMENT_ADDED "COMMENT_ADDED"
 #define TF_EV_FILE_ATTACHED "FILE_ATTACHED"
 

@@ -20,6 +20,8 @@ Conn *conn_new(int fd, SSL *ssl, unsigned long id, const char *label)
     atomic_init(&c->busy, 0);
     atomic_init(&c->closing, 0);
     atomic_init(&c->user_id, 0);
+    atomic_init(&c->role, CONN_MAIN);
+    atomic_init(&c->transfer_id, 0);
     pthread_mutex_init(&c->send_mutex, NULL);
     frame_buf_init(&c->rbuf);
     return c;
