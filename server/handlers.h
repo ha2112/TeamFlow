@@ -29,6 +29,18 @@ void h_set_task_status(Req *r);
 void h_get_tasks(Req *r);
 void h_get_task(Req *r);
 
+// h_chat.c (design slides 24, 25, 39)
+void h_send_chat(Req *r);
+void h_get_chat_history(Req *r);
+
+// h_comment.c (design slides 24, 25, 39)
+void h_add_comment(Req *r);
+void h_get_comments(Req *r);
+
+// h_dm.c (1-to-1 direct messages)
+void h_send_dm(Req *r);
+void h_get_dm_history(Req *r);
+
 // h_file.c (design slides 17, 26, 27, 32, 40, 41)
 int file_init(const char *storage_dir, long token_ttl_sec);
 void file_revoke_session(unsigned long main_conn_id);
@@ -45,10 +57,14 @@ void h_bind_download(Req *r);
 void h_read_file(Req *r);
 
 // Shared by handlers; caller holds the transaction.
+// 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
 int require_member(Req *r, long long project_id);
 int project_member_ids(long long project_id, long long **ids);
+// Queues an EVENT for every member of project_id (takes ownership of data).
 void push_to_project(Req *r, const char *type, long long project_id, cJSON *data);
+// Looks up a user's username into out (empty string if missing).
 void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1]);
+// Returns task's project_id, or 0 after setting NOT_FOUND.
 long long task_project_id(Req *r, long long task_id);
 
 #endif
