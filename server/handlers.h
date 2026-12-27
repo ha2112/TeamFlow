@@ -2,7 +2,10 @@
 #ifndef TF_HANDLERS_H
 #define TF_HANDLERS_H
 
+#include "protocol.h"
 #include "request.h"
+
+#define COL_TEXT(st, i) ((const char *)sqlite3_column_text((st), (i)))
 
 // h_auth.c (design slide 21)
 void h_ping(Req *r);
@@ -26,10 +29,26 @@ void h_set_task_status(Req *r);
 void h_get_tasks(Req *r);
 void h_get_task(Req *r);
 
-// Shared by project and task handlers; caller holds the transaction.
-// 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
+// h_file.c (design slides 17, 26, 27, 32, 40, 41)
+int file_init(const char *storage_dir, long token_ttl_sec);
+void file_revoke_session(unsigned long main_conn_id);
+void file_on_conn_close(Conn *c);
+
+void h_upload_file(Req *r);
+void h_get_transfer_status(Req *r);
+void h_bind_transfer(Req *r);
+void h_file_chunk(Req *r);
+void h_finish_upload(Req *r);
+void h_cancel_upload(Req *r);
+void h_download_file(Req *r);
+void h_bind_download(Req *r);
+void h_read_file(Req *r);
+
+// Shared by handlers; caller holds the transaction.
 int require_member(Req *r, long long project_id);
-// Fills ids with the members of a project; returns count (or -1). Caller frees *ids.
 int project_member_ids(long long project_id, long long **ids);
+void push_to_project(Req *r, const char *type, long long project_id, cJSON *data);
+void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1]);
+long long task_project_id(Req *r, long long task_id);
 
 #endif

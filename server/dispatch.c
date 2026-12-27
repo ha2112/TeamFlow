@@ -10,6 +10,7 @@
 #include "log.h"
 #include "protocol.h"
 #include "session.h"
+#include "util.h"
 
 // ---- Responses ------------------------------------------------------------
 
@@ -22,6 +23,12 @@ static void send_ok(Conn *c, double id, cJSON *data)
     cJSON_AddItemToObject(res, TF_F_DATA, data ? data : cJSON_CreateObject());
     conn_send_json(c, res);
     cJSON_Delete(res);
+}
+
+void req_send_ok_now(Req *r, cJSON *data)
+{
+    send_ok(r->c, r->id, data);
+    r->res_sent = 1;
 }
 
 static void send_error(Conn *c, double id, const char *code, const char *message)
@@ -101,9 +108,13 @@ static int valid_id(const cJSON *id)
 
 // ---- Request table ---------------------------------------------------------------
 
-#define NEED_LOGIN 1 // GUEST gets NOT_LOGGED_IN (design slide 33)
-#define GUEST_ONLY 2 // ASSUMPTION: REGISTER/LOGIN only while logged out
-#define NEED_OP 4    // mutation: operation_id required, deduplicated (design slides 19, 30)
+#define NEED_LOGIN 1      // main socket, authenticated (design slide 33)
+#define GUEST_ONLY 2      // main socket, logged out (ASSUMPTION)
+#define NEED_OP 4         // mutation: operation_id required, deduplicated (slides 19, 30)
+#define FILE_BIND 8       // fresh unbound TCP socket for BIND_TRANSFER / BIND_DOWNLOAD (slide 17)
+#define FILE_UPLOAD 16    // bound upload file socket (slide 26)
+#define FILE_DOWNLOAD 32  // bound download file socket (slide 27)
+#define UPLOAD_OR_MAIN 64 // bound upload socket, or logged-in main socket for retry (slide 26)
 
 static const struct
 {
@@ -127,6 +138,15 @@ static const struct
     {TF_REQ_SET_TASK_STATUS, h_set_task_status, NEED_LOGIN | NEED_OP},
     {TF_REQ_GET_TASKS, h_get_tasks, NEED_LOGIN},
     {TF_REQ_GET_TASK, h_get_task, NEED_LOGIN},
+    {TF_REQ_UPLOAD_FILE, h_upload_file, NEED_LOGIN | NEED_OP},
+    {TF_REQ_GET_TRANSFER_STATUS, h_get_transfer_status, NEED_LOGIN},
+    {TF_REQ_BIND_TRANSFER, h_bind_transfer, FILE_BIND},
+    {TF_REQ_FILE_CHUNK, h_file_chunk, FILE_UPLOAD},
+    {TF_REQ_FINISH_UPLOAD, h_finish_upload, UPLOAD_OR_MAIN | NEED_OP},
+    {TF_REQ_CANCEL_UPLOAD, h_cancel_upload, UPLOAD_OR_MAIN},
+    {TF_REQ_DOWNLOAD_FILE, h_download_file, NEED_LOGIN},
+    {TF_REQ_BIND_DOWNLOAD, h_bind_download, FILE_BIND},
+    {TF_REQ_READ_FILE, h_read_file, FILE_DOWNLOAD},
 };
 
 // SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
@@ -143,8 +163,7 @@ static void payload_hash(const char *type, const cJSON *data, char out[65])
     EVP_DigestFinal_ex(ctx, digest, &n);
     EVP_MD_CTX_free(ctx);
     cJSON_free(text);
-    for (int i = 0; i < 32; i++)
-        snprintf(out + 2 * i, 3, "%02x", digest[i]);
+    tf_bytes_to_hex(digest, 32, out);
 }
 
 // Validates access and operation_id, runs the handler, then: commit -> RES -> EVENTs.
@@ -168,10 +187,23 @@ static void run_request(Conn *c, double id, const char *type, const cJSON *data)
 
     int flags = handlers[k].flags;
     long long user = atomic_load(&c->user_id);
-    if ((flags & NEED_LOGIN) && user == 0)
+    int role = atomic_load(&c->role);
+    if ((flags & (NEED_LOGIN | GUEST_ONLY)) && role != CONN_MAIN)
+        req_error(&r, TF_ERR_INVALID_REQUEST, "not allowed on a file transfer socket");
+    else if ((flags & NEED_LOGIN) && user == 0)
         req_error(&r, TF_ERR_NOT_LOGGED_IN, "log in first");
     else if ((flags & GUEST_ONLY) && user != 0)
         req_error(&r, TF_ERR_INVALID_REQUEST, "already logged in; log out first");
+    else if ((flags & FILE_BIND) && (role != CONN_MAIN || user != 0))
+        req_error(&r, TF_ERR_INVALID_REQUEST, "file transfer must bind on a fresh separate socket");
+    else if ((flags & FILE_UPLOAD) && role != CONN_UPLOAD)
+        req_error(&r, TF_ERR_INVALID_REQUEST, "bind an upload transfer on a file socket first");
+    else if ((flags & FILE_DOWNLOAD) && role != CONN_DOWNLOAD)
+        req_error(&r, TF_ERR_INVALID_REQUEST, "bind a download transfer on a file socket first");
+    else if ((flags & UPLOAD_OR_MAIN) && role == CONN_DOWNLOAD)
+        req_error(&r, TF_ERR_INVALID_REQUEST, "not allowed on a download socket");
+    else if ((flags & UPLOAD_OR_MAIN) && role == CONN_MAIN && user == 0)
+        req_error(&r, TF_ERR_NOT_LOGGED_IN, "log in first");
     else if (flags & NEED_OP)
     {
         const cJSON *op = cJSON_GetObjectItemCaseSensitive(data, TF_F_OPERATION_ID);
@@ -189,11 +221,17 @@ static void run_request(Conn *c, double id, const char *type, const cJSON *data)
     req_end(&r); // commit or rollback, release the db lock
 
     if (r.err_code)
-        send_error(c, id, r.err_code, r.err_msg);
+    {
+        if (!r.res_sent)
+            send_error(c, id, r.err_code, r.err_msg);
+    }
     else
     {
-        send_ok(c, id, r.res);
-        r.res = NULL; // now owned by the sent RES
+        if (!r.res_sent)
+        {
+            send_ok(c, id, r.res);
+            r.res = NULL; // now owned by the sent RES
+        }
         // A replayed result already notified everyone the first time.
         for (int i = 0; i < r.npush && !r.replayed; i++)
             session_push(r.push[i].users, r.push[i].n, r.push[i].event, c);
