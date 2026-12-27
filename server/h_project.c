@@ -40,6 +40,13 @@ int project_member_ids(long long project_id, long long **ids)
     return n;
 }
 
+void push_to_project(Req *r, const char *type, long long project_id, cJSON *data)
+{
+    long long *members;
+    int n = project_member_ids(project_id, &members);
+    req_push(r, type, data, members, n);
+    free(members);
+}
 void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1])
 {
     out[0] = '\0';
@@ -47,6 +54,18 @@ void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1])
     if (st && sqlite3_step(st) == SQLITE_ROW)
         snprintf(out, 4 * TF_USERNAME_MAX + 1, "%s", COL_TEXT(st, 0));
     sqlite3_finalize(st);
+}
+
+long long task_project_id(Req *r, long long task_id)
+{
+    sqlite3_stmt *st = db_prepare("SELECT project_id FROM tasks WHERE id = ?", "i", task_id);
+    long long project_id = 0;
+    if (st && sqlite3_step(st) == SQLITE_ROW)
+        project_id = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    if (project_id == 0)
+        req_error(r, TF_ERR_NOT_FOUND, "task %lld does not exist", task_id);
+    return project_id;
 }
 
 void h_list_projects(Req *r)
