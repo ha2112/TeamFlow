@@ -8,6 +8,7 @@
 
 #include "cJSON.h"
 #include "frame.h"
+#include "tls.h"
 
 enum
 {
@@ -19,6 +20,7 @@ enum
 typedef struct Conn
 {
     int fd;
+    SSL *ssl;                 // NULL for plaintext, non-NULL when TLS is enabled
     unsigned long id;         // conn#N in logs
     char label[64];           // ip:port
     atomic_int refs;          // I/O table + each queued/running job; fd closed at 0
@@ -27,11 +29,11 @@ typedef struct Conn
     atomic_llong user_id;     // 0 = GUEST (or file socket), else the logged-in user (slide 33)
     atomic_int role;          // CONN_MAIN / CONN_UPLOAD / CONN_DOWNLOAD
     atomic_llong transfer_id; // bound upload_id or download_id
-    pthread_mutex_t send_mutex; // one writer at a time: header + body never interleave
+    pthread_mutex_t send_mutex; // serializes writes (and all SSL_read/SSL_write when ssl != NULL)
     FrameBuf rbuf;            // I/O thread only
 } Conn;
 
-Conn *conn_new(int fd, unsigned long id, const char *label);
+Conn *conn_new(int fd, SSL *ssl, unsigned long id, const char *label);
 void conn_ref(Conn *c);
 void conn_unref(Conn *c);
 

@@ -1,8 +1,9 @@
-// Client main-socket transport, pending-request table, and idle PING liveness.
+// Client main-socket transport (TLS/plaintext), pending-request table, and idle PING liveness.
 #ifndef TF_CLIENT_CONN_H
 #define TF_CLIENT_CONN_H
 
 #include "cJSON.h"
+#include "tls.h"
 
 typedef struct
 {
@@ -22,8 +23,8 @@ typedef struct
     char path[512];
 } PendingReq;
 
-// Connects to host:port and launches receive + idle PING threads. Returns 0, -1, or -2 (bad host).
-int client_conn_start(const char *host, int port);
+// Connects to host:port (with optional TLS) and launches receive + idle PING threads. Returns 0 or -1.
+int client_conn_start(const char *host, int port, SSL_CTX *ssl_ctx);
 
 // Waits briefly for replies/transfers in flight, stops threads, and closes the socket.
 void client_conn_stop(void);

@@ -2,8 +2,10 @@
 #ifndef TF_CLIENT_TRANSFER_H
 #define TF_CLIENT_TRANSFER_H
 
-// Must be called once with the server address before starting transfers.
-void transfer_init(const char *host, int port);
+#include "tls.h"
+
+// Must be called once with the server address (and optional TLS context) before starting transfers.
+void transfer_init(const char *host, int port, SSL_CTX *ssl_ctx);
 
 // Starts a detached background upload over a separate TCP file socket.
 int transfer_start_upload(long long upload_id, const char *token, long long chunk_size,

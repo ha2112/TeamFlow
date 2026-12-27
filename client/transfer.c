@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <openssl/evp.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,19 +15,22 @@
 #include "cJSON.h"
 #include "frame.h"
 #include "protocol.h"
+#include "tls.h"
 #include "util.h"
 
 static char srv_host[64] = "127.0.0.1";
 static int srv_port = TF_DEFAULT_PORT;
+static SSL_CTX *srv_ssl_ctx;
 
 static int active_transfers;
 static pthread_mutex_t active_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t active_done = PTHREAD_COND_INITIALIZER;
 
-void transfer_init(const char *host, int port)
+void transfer_init(const char *host, int port, SSL_CTX *ssl_ctx)
 {
     snprintf(srv_host, sizeof(srv_host), "%s", host);
     srv_port = port;
+    srv_ssl_ctx = ssl_ctx;
 }
 
 static void transfer_enter(void)
@@ -53,8 +57,9 @@ void transfer_wait_all(void)
     pthread_mutex_unlock(&active_mutex);
 }
 
-static int connect_file_socket(void)
+static int connect_file_socket(SSL **ssl_out)
 {
+    *ssl_out = NULL;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0)
         return -1;
@@ -67,11 +72,21 @@ static int connect_file_socket(void)
         close(fd);
         return -1;
     }
+    if (srv_ssl_ctx)
+    {
+        SSL *ssl = tls_connect(srv_ssl_ctx, fd, srv_host);
+        if (ssl == NULL)
+        {
+            close(fd);
+            return -1;
+        }
+        *ssl_out = ssl;
+    }
     return fd;
 }
 
-// Reads the next JSON frame from fd using buf. Returns parsed cJSON, or NULL on EOF/error.
-static cJSON *recv_json(int fd, FrameBuf *buf)
+// Reads the next JSON frame from fd (TLS or plaintext). Returns parsed cJSON, or NULL on EOF/error.
+static cJSON *recv_json(int fd, SSL *ssl, FrameBuf *buf)
 {
     char chunk[65536];
     for (;;)
@@ -88,8 +103,20 @@ static cJSON *recv_json(int fd, FrameBuf *buf)
         if (r < 0)
             return NULL;
 
-        ssize_t n = recv(fd, chunk, sizeof(chunk), 0);
-        if (n < 0 && errno == EINTR)
+        if (ssl && tls_pending(ssl) == 0)
+        {
+            struct pollfd pfd = {.fd = fd, .events = POLLIN};
+            int pr;
+            do
+            {
+                pr = poll(&pfd, 1, 30000);
+            } while (pr < 0 && errno == EINTR);
+            if (pr <= 0)
+                return NULL;
+        }
+        int would_block = 0;
+        ssize_t n = tls_read_nb(fd, ssl, chunk, sizeof(chunk), &would_block);
+        if (n < 0 && would_block)
             continue;
         if (n <= 0)
             return NULL;
@@ -100,7 +127,7 @@ static cJSON *recv_json(int fd, FrameBuf *buf)
 
 // Sends a REQ on a dedicated file socket and waits for its matching RES.
 // Takes ownership of data. Returns the parsed RES JSON (caller deletes), or NULL on I/O error.
-static cJSON *rpc_file(int fd, FrameBuf *buf, long long *next_id, const char *type, cJSON *data)
+static cJSON *rpc_file(int fd, SSL *ssl, FrameBuf *buf, long long *next_id, const char *type, cJSON *data)
 {
     long long id = (*next_id)++;
     cJSON *req = cJSON_CreateObject();
@@ -113,14 +140,14 @@ static cJSON *rpc_file(int fd, FrameBuf *buf, long long *next_id, const char *ty
     if (text == NULL)
         return NULL;
 
-    int rc = frame_send(fd, text, strlen(text));
+    int rc = tls_send_frame(fd, ssl, text, strlen(text));
     cJSON_free(text);
     if (rc < 0)
         return NULL;
 
     for (;;)
     {
-        cJSON *msg = recv_json(fd, buf);
+        cJSON *msg = recv_json(fd, ssl, buf);
         if (msg == NULL)
             return NULL;
         const cJSON *kind = cJSON_GetObjectItemCaseSensitive(msg, TF_F_KIND);
@@ -162,6 +189,7 @@ static void *upload_worker(void *arg)
 {
     UploadJob *job = arg;
     int fd = -1;
+    SSL *ssl = NULL;
     FILE *fp = NULL;
     EVP_MD_CTX *sha = NULL;
     FrameBuf buf;
@@ -181,7 +209,7 @@ static void *upload_worker(void *arg)
         goto done;
     }
 
-    fd = connect_file_socket();
+    fd = connect_file_socket(&ssl);
     if (fd < 0)
     {
         printf("   UPLOAD FAILED upload_id=%lld: cannot connect file socket\n", job->upload_id);
@@ -192,7 +220,7 @@ static void *upload_worker(void *arg)
     cJSON *bind_data = cJSON_CreateObject();
     cJSON_AddNumberToObject(bind_data, "upload_id", (double)job->upload_id);
     cJSON_AddStringToObject(bind_data, "transfer_token", job->token);
-    cJSON *res = rpc_file(fd, &buf, &next_id, TF_REQ_BIND_TRANSFER, bind_data);
+    cJSON *res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_BIND_TRANSFER, bind_data);
     const char *ec = NULL, *em = NULL;
     if (res == NULL || !res_is_ok(res, &ec, &em))
     {
@@ -224,7 +252,7 @@ static void *upload_worker(void *arg)
             cJSON_AddNumberToObject(cd, "upload_id", (double)job->upload_id);
             cJSON_AddNumberToObject(cd, "index", (double)index);
             cJSON_AddStringToObject(cd, "content_b64", b64);
-            res = rpc_file(fd, &buf, &next_id, TF_REQ_FILE_CHUNK, cd);
+            res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_FILE_CHUNK, cd);
             if (res == NULL || !res_is_ok(res, &ec, &em))
             {
                 printf("   UPLOAD FAILED upload_id=%lld: FILE_CHUNK #%lld %s %s\n", job->upload_id, index,
@@ -264,7 +292,7 @@ static void *upload_worker(void *arg)
     cJSON *fin = cJSON_CreateObject();
     cJSON_AddNumberToObject(fin, "upload_id", (double)job->upload_id);
     cJSON_AddStringToObject(fin, TF_F_OPERATION_ID, op);
-    res = rpc_file(fd, &buf, &next_id, TF_REQ_FINISH_UPLOAD, fin);
+    res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_FINISH_UPLOAD, fin);
     if (res == NULL || !res_is_ok(res, &ec, &em))
     {
         printf("   UPLOAD FAILED upload_id=%lld: FINISH_UPLOAD %s %s\n", job->upload_id,
@@ -292,6 +320,7 @@ done:
         EVP_MD_CTX_free(sha);
     if (fp)
         fclose(fp);
+    tls_close(ssl);
     if (fd >= 0)
         close(fd);
     frame_buf_free(&buf);
@@ -340,6 +369,7 @@ static void *download_worker(void *arg)
 {
     DownloadJob *job = arg;
     int fd = -1;
+    SSL *ssl = NULL;
     FILE *fp = NULL;
     EVP_MD_CTX *sha = NULL;
     FrameBuf buf;
@@ -356,7 +386,7 @@ static void *download_worker(void *arg)
         goto done;
     }
 
-    fd = connect_file_socket();
+    fd = connect_file_socket(&ssl);
     if (fd < 0)
     {
         printf("   DOWNLOAD FAILED file_id=%lld: cannot connect file socket\n", job->file_id);
@@ -366,7 +396,7 @@ static void *download_worker(void *arg)
     // 1. BIND_DOWNLOAD
     cJSON *bind_data = cJSON_CreateObject();
     cJSON_AddStringToObject(bind_data, "token", job->token);
-    cJSON *res = rpc_file(fd, &buf, &next_id, TF_REQ_BIND_DOWNLOAD, bind_data);
+    cJSON *res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_BIND_DOWNLOAD, bind_data);
     const char *ec = NULL, *em = NULL;
     if (res == NULL || !res_is_ok(res, &ec, &em))
     {
@@ -381,7 +411,7 @@ static void *download_worker(void *arg)
     cJSON *read_data = cJSON_CreateObject();
     cJSON_AddNumberToObject(read_data, "download_id", (double)job->download_id);
     cJSON_AddNumberToObject(read_data, "offset", 0);
-    res = rpc_file(fd, &buf, &next_id, TF_REQ_READ_FILE, read_data);
+    res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_READ_FILE, read_data);
     if (res == NULL || !res_is_ok(res, &ec, &em))
     {
         printf("   DOWNLOAD FAILED file_id=%lld: READ_FILE %s %s\n", job->file_id,
@@ -404,7 +434,7 @@ static void *download_worker(void *arg)
 
     for (;;)
     {
-        cJSON *ev = recv_json(fd, &buf);
+        cJSON *ev = recv_json(fd, ssl, &buf);
         if (ev == NULL)
         {
             printf("   DOWNLOAD FAILED file_id=%lld: connection closed before completion\n", job->file_id);
@@ -509,6 +539,7 @@ done:
         fclose(fp);
     if (!keep_file)
         unlink(part_path);
+    tls_close(ssl);
     if (fd >= 0)
         close(fd);
     frame_buf_free(&buf);

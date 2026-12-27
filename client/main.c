@@ -7,27 +7,75 @@
 #include "cli.h"
 #include "conn.h"
 #include "protocol.h"
+#include "tls.h"
+
+static void usage(const char *prog)
+{
+    fprintf(stderr, "Usage: %s [--tls] [--ca <cert.pem>] [--insecure] [host] [port]\n", prog);
+}
 
 int main(int argc, char **argv)
 {
-    const char *host = argc > 1 ? argv[1] : "127.0.0.1";
-    int port = argc > 2 ? atoi(argv[2]) : TF_DEFAULT_PORT;
+    const char *host = "127.0.0.1";
+    int port = TF_DEFAULT_PORT;
+    int use_tls = 0, insecure = 0, pos = 0;
+    const char *ca_path = NULL;
+
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--tls") == 0)
+            use_tls = 1;
+        else if (strcmp(argv[i], "--insecure") == 0)
+            use_tls = insecure = 1;
+        else if (strcmp(argv[i], "--ca") == 0 && i + 1 < argc)
+        {
+            use_tls = 1;
+            ca_path = argv[++i];
+        }
+        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0)
+        {
+            usage(argv[0]);
+            return EXIT_SUCCESS;
+        }
+        else if (argv[i][0] == '-')
+        {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        else if (pos == 0)
+            host = argv[i], pos++;
+        else if (pos == 1)
+            port = atoi(argv[i]), pos++;
+        else
+        {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
+    if (port <= 0 || port > 65535)
+    {
+        usage(argv[0]);
+        return EXIT_FAILURE;
+    }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN);
 
-    int rc = client_conn_start(host, port);
-    if (rc == -2)
+    SSL_CTX *ssl_ctx = NULL;
+    if (use_tls)
     {
-        fprintf(stderr, "Usage: %s [server IPv4] [port]\n", argv[0]);
+        ssl_ctx = tls_client_ctx(ca_path, insecure);
+        if (ssl_ctx == NULL)
+            return EXIT_FAILURE;
+    }
+
+    if (client_conn_start(host, port, ssl_ctx) < 0)
+    {
+        fprintf(stderr, "connect %s:%d%s failed\n", host, port, use_tls ? " (TLS)" : "");
+        SSL_CTX_free(ssl_ctx);
         return EXIT_FAILURE;
     }
-    if (rc < 0)
-    {
-        perror("connect");
-        return EXIT_FAILURE;
-    }
-    printf("Connected to %s:%d\n", host, port);
+    printf("Connected to %s:%d%s\n", host, port, use_tls ? " (TLS)" : "");
     cli_help();
 
     char line[1024];
@@ -40,5 +88,6 @@ int main(int argc, char **argv)
     }
 
     client_conn_stop();
+    SSL_CTX_free(ssl_ctx);
     return EXIT_SUCCESS;
 }

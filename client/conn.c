@@ -1,9 +1,10 @@
-// Client main-socket transport, pending-request table, and idle PING liveness.
+// Client main-socket transport (TLS/plaintext), pending-request table, and idle PING liveness.
 #include "conn.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #define MAX_PENDING 64
 
 static int server_fd = -1;
+static SSL *server_ssl;
 static pthread_mutex_t send_mutex = PTHREAD_MUTEX_INITIALIZER;
 static atomic_long last_send;
 static atomic_long last_recv;
@@ -87,7 +89,7 @@ long long client_send_opts(const char *type, cJSON *data, ReqOpts opts)
     cJSON_Delete(req);
 
     pthread_mutex_lock(&send_mutex);
-    int result = frame_send(server_fd, text, strlen(text)); // prints [SEND] first
+    int result = tls_send_frame(server_fd, server_ssl, text, strlen(text)); // prints [SEND] first
     pthread_mutex_unlock(&send_mutex);
     cJSON_free(text);
     atomic_store(&last_send, (long)time(NULL));
@@ -122,9 +124,37 @@ static void *receive_thread(void *unused)
     char chunk[65536];
     for (;;)
     {
-        ssize_t n = recv(server_fd, chunk, sizeof(chunk), 0);
-        if (n < 0 && errno == EINTR)
-            continue;
+        if (atomic_load(&quitting))
+            return NULL;
+
+        ssize_t n;
+        if (server_ssl)
+        {
+            pthread_mutex_lock(&send_mutex);
+            int pend = tls_pending(server_ssl);
+            pthread_mutex_unlock(&send_mutex);
+            if (pend <= 0)
+            {
+                struct pollfd pfd = {.fd = server_fd, .events = POLLIN};
+                int pr = poll(&pfd, 1, 200);
+                if (pr < 0 && errno == EINTR)
+                    continue;
+                if (pr == 0)
+                    continue;
+            }
+            int would_block = 0;
+            pthread_mutex_lock(&send_mutex);
+            n = tls_read_nb(server_fd, server_ssl, chunk, sizeof(chunk), &would_block);
+            pthread_mutex_unlock(&send_mutex);
+            if (n < 0 && would_block)
+                continue;
+        }
+        else
+        {
+            n = recv(server_fd, chunk, sizeof(chunk), 0);
+            if (n < 0 && errno == EINTR)
+                continue;
+        }
         if (n <= 0)
         {
             if (atomic_load(&quitting))
@@ -171,7 +201,7 @@ static void *ping_thread(void *unused)
     }
 }
 
-int client_conn_start(const char *host, int port)
+int client_conn_start(const char *host, int port, SSL_CTX *ssl_ctx)
 {
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0)
@@ -179,19 +209,24 @@ int client_conn_start(const char *host, int port)
     struct sockaddr_in server = {0};
     server.sin_family = AF_INET;
     server.sin_port = htons((unsigned short)port);
-    if (inet_pton(AF_INET, host, &server.sin_addr) != 1)
-    {
-        close(server_fd);
-        server_fd = -1;
-        return -2;
-    }
-    if (connect(server_fd, (struct sockaddr *)&server, sizeof(server)) < 0)
+    if (inet_pton(AF_INET, host, &server.sin_addr) != 1 ||
+        connect(server_fd, (struct sockaddr *)&server, sizeof(server)) < 0)
     {
         close(server_fd);
         server_fd = -1;
         return -1;
     }
-    transfer_init(host, port);
+    if (ssl_ctx)
+    {
+        server_ssl = tls_connect(ssl_ctx, server_fd, host);
+        if (server_ssl == NULL)
+        {
+            close(server_fd);
+            server_fd = -1;
+            return -1;
+        }
+    }
+    transfer_init(host, port, ssl_ctx);
     atomic_store(&last_send, (long)time(NULL));
     atomic_store(&last_recv, (long)time(NULL));
     pthread_create(&receiver_tid, NULL, receive_thread, NULL);
@@ -207,6 +242,8 @@ void client_conn_stop(void)
     atomic_store(&quitting, 1);
     shutdown(server_fd, SHUT_RDWR);
     pthread_join(receiver_tid, NULL);
+    tls_close(server_ssl);
+    server_ssl = NULL;
     close(server_fd);
     server_fd = -1;
 }
