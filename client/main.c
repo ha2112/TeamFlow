@@ -108,6 +108,40 @@ static long long send_request(const char *type, cJSON *data)
     return send_request_ex(type, data, 0);
 }
 
+// ---- Chat, DM & comment display dedup (design slide 25) ---------------------
+#define MAX_SEEN_IDS 1024
+typedef struct
+{
+    long long ids[MAX_SEEN_IDS];
+    int count;
+    int next;
+} SeenSet;
+
+static SeenSet seen_messages;
+static SeenSet seen_dms;
+static SeenSet seen_comments;
+static pthread_mutex_t seen_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int seen_mark(SeenSet *s, long long id)
+{
+    if (id <= 0)
+        return 1;
+    int is_new = 1;
+    pthread_mutex_lock(&seen_mutex);
+    for (int i = 0; i < s->count; i++)
+        if (s->ids[i] == id)
+            is_new = 0;
+    if (is_new)
+    {
+        s->ids[s->next] = id;
+        s->next = (s->next + 1) % MAX_SEEN_IDS;
+        if (s->count < MAX_SEEN_IDS)
+            s->count++;
+    }
+    pthread_mutex_unlock(&seen_mutex);
+    return is_new;
+}
+
 // One readable line after the raw [RECV] print.
 static void show(const char *body, uint32_t len)
 {
@@ -134,6 +168,27 @@ static void show(const char *body, uint32_t len)
             const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
             int is_snapshot = (strcmp(type, TF_REQ_GET_TASKS) == 0);
             int affected = gantt_update_from_json(d, is_snapshot);
+            if (strcmp(type, TF_REQ_GET_CHAT_HISTORY) == 0 || strcmp(type, TF_REQ_GET_DM_HISTORY) == 0)
+            {
+                SeenSet *target = strcmp(type, TF_REQ_GET_DM_HISTORY) == 0 ? &seen_dms : &seen_messages;
+                const cJSON *m;
+                cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(d, "messages"))
+                {
+                    const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
+                    if (cJSON_IsNumber(mid))
+                        seen_mark(target, (long long)mid->valuedouble);
+                }
+            }
+            else if (strcmp(type, TF_REQ_GET_COMMENTS) == 0)
+            {
+                const cJSON *c;
+                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "comments"))
+                {
+                    const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
+                    if (cJSON_IsNumber(cid))
+                        seen_mark(&seen_comments, (long long)cid->valuedouble);
+                }
+            }
             char *data = cJSON_PrintUnformatted(d);
             printf("   %s #%lld OK %s\n", type, rid, data ? data : "");
             cJSON_free(data);
@@ -164,10 +219,36 @@ static void show(const char *body, uint32_t len)
     {
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, TF_F_TYPE);
         const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
+        const char *ev_type = cJSON_IsString(type) ? type->valuestring : "?";
         int affected = gantt_update_from_json(d, 0);
-        char *data = cJSON_PrintUnformatted(d);
-        printf("   EVENT %s %s\n", cJSON_IsString(type) ? type->valuestring : "?", data ? data : "");
-        cJSON_free(data);
+        int dup = 0;
+        if (strcmp(ev_type, TF_EV_CHAT_MESSAGE_CREATED) == 0)
+        {
+            const cJSON *m = cJSON_GetObjectItemCaseSensitive(d, "message");
+            const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
+            if (cJSON_IsNumber(mid) && !seen_mark(&seen_messages, (long long)mid->valuedouble))
+                dup = 1;
+        }
+        else if (strcmp(ev_type, TF_EV_DM_RECEIVED) == 0)
+        {
+            const cJSON *m = cJSON_GetObjectItemCaseSensitive(d, "message");
+            const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
+            if (cJSON_IsNumber(mid) && !seen_mark(&seen_dms, (long long)mid->valuedouble))
+                dup = 1;
+        }
+        else if (strcmp(ev_type, TF_EV_COMMENT_ADDED) == 0)
+        {
+            const cJSON *c = cJSON_GetObjectItemCaseSensitive(d, "comment");
+            const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
+            if (cJSON_IsNumber(cid) && !seen_mark(&seen_comments, (long long)cid->valuedouble))
+                dup = 1;
+        }
+        if (!dup)
+        {
+            char *data = cJSON_PrintUnformatted(d);
+            printf("   EVENT %s %s\n", ev_type, data ? data : "");
+            cJSON_free(data);
+        }
         if (affected)
         {
             long long active = gantt_active_project();
@@ -246,6 +327,9 @@ static void help(void)
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
            "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
            "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
+           "  chat <project_id> <text>           history <project_id> [after_message_id]\n"
+           "  dm <user_id> <text>                dmhistory <user_id> [after_message_id]\n"
+           "  comment <task_id> <text>           comments <task_id>\n"
            "  ping   help   quit\n");
 }
 
@@ -334,7 +418,8 @@ static int word_count(const char *line)
     {
         const char *cmd;
         int words;
-    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}};
+    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
+                  {"edit", 4}, {"chat", 3}, {"dm", 3}, {"comment", 3}};
     while (*line == ' ')
         line++;
     size_t len = strcspn(line, " ");
@@ -500,6 +585,80 @@ static void run_command(char *line)
             return;
         gantt_set_active(id);
         send_request_ex(TF_REQ_GET_TASKS, with_id("project_id", id), 1);
+    }
+    else if (strcmp(cmd, "chat") == 0)
+    {
+        NEED(3, "chat <project_id> <text>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        cJSON *data = with_id("project_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        send_mutation(TF_REQ_SEND_CHAT, data);
+    }
+    else if (strcmp(cmd, "history") == 0)
+    {
+        NEED(2, "history <project_id> [after_message_id]");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        cJSON *data = with_id("project_id", id);
+        if (n > 2)
+        {
+            char *end;
+            long long after = strtoll(w[2], &end, 10);
+            if (*w[2] == '\0' || *end != '\0' || after < 0)
+            {
+                printf("after_message_id must be a non-negative number\n");
+                cJSON_Delete(data);
+                return;
+            }
+            cJSON_AddNumberToObject(data, "after_message_id", (double)after);
+        }
+        send_request(TF_REQ_GET_CHAT_HISTORY, data);
+    }
+    else if (strcmp(cmd, "dm") == 0)
+    {
+        NEED(3, "dm <user_id> <text>");
+        if ((id = parse_id(w[1], "user_id")) == 0)
+            return;
+        cJSON *data = with_id("recipient_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        send_mutation(TF_REQ_SEND_DM, data);
+    }
+    else if (strcmp(cmd, "dmhistory") == 0)
+    {
+        NEED(2, "dmhistory <user_id> [after_message_id]");
+        if ((id = parse_id(w[1], "user_id")) == 0)
+            return;
+        cJSON *data = with_id("peer_id", id);
+        if (n > 2)
+        {
+            char *end;
+            long long after = strtoll(w[2], &end, 10);
+            if (*w[2] == '\0' || *end != '\0' || after < 0)
+            {
+                printf("after_message_id must be a non-negative number\n");
+                cJSON_Delete(data);
+                return;
+            }
+            cJSON_AddNumberToObject(data, "after_message_id", (double)after);
+        }
+        send_request(TF_REQ_GET_DM_HISTORY, data);
+    }
+    else if (strcmp(cmd, "comment") == 0)
+    {
+        NEED(3, "comment <task_id> <text>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        send_mutation(TF_REQ_ADD_COMMENT, data);
+    }
+    else if (strcmp(cmd, "comments") == 0)
+    {
+        NEED(2, "comments <task_id>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        send_request(TF_REQ_GET_COMMENTS, with_id("task_id", id));
     }
     else
         printf("Unknown command '%s' (type help)\n", cmd);
