@@ -15,6 +15,7 @@
 
 #include "cJSON.h"
 #include "frame.h"
+#include "gantt.h"
 #include "protocol.h"
 
 #define MAX_PENDING 64
@@ -30,12 +31,13 @@ static struct
 {
     long long id;
     char type[32];
+    int want_gantt;
 } pending[MAX_PENDING];
 static long long next_id = 1;
 static pthread_mutex_t pending_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // Returns the type of the matched request (copied into type), or 0 if the id is unknown.
-static int pending_take(long long id, char *type, size_t size)
+static int pending_take(long long id, char *type, size_t size, int *want_gantt)
 {
     int found = 0;
     pthread_mutex_lock(&pending_mutex);
@@ -44,7 +46,10 @@ static int pending_take(long long id, char *type, size_t size)
         if (pending[i].id == id)
         {
             snprintf(type, size, "%s", pending[i].type);
+            if (want_gantt)
+                *want_gantt = pending[i].want_gantt;
             pending[i].id = 0;
+            pending[i].want_gantt = 0;
             found = 1;
             break;
         }
@@ -54,7 +59,7 @@ static int pending_take(long long id, char *type, size_t size)
 }
 
 // Sends REQ {id,type,data}; takes ownership of data. Returns the id, or -1.
-static long long send_request(const char *type, cJSON *data)
+static long long send_request_ex(const char *type, cJSON *data, int want_gantt)
 {
     pthread_mutex_lock(&pending_mutex);
     int slot = -1;
@@ -66,6 +71,7 @@ static long long send_request(const char *type, cJSON *data)
     {
         pending[slot].id = id;
         snprintf(pending[slot].type, sizeof(pending[slot].type), "%s", type);
+        pending[slot].want_gantt = want_gantt;
     }
     pthread_mutex_unlock(&pending_mutex);
     if (id < 0)
@@ -97,58 +103,9 @@ static long long send_request(const char *type, cJSON *data)
     return id;
 }
 
-// ---- Task version cache ------------------------------------------------------
-// SET_TASK_STATUS / UPDATE_TASK need expected_version; keep the newest version seen
-// in any RES or EVENT, merging only newer ones (design slide 25).
-#define MAX_TASKS 256
-static struct
+static long long send_request(const char *type, cJSON *data)
 {
-    long long task_id, version;
-} versions[MAX_TASKS];
-static int nversions;
-static pthread_mutex_t versions_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-static void remember_version(long long task_id, long long version)
-{
-    pthread_mutex_lock(&versions_mutex);
-    int i;
-    for (i = 0; i < nversions && versions[i].task_id != task_id; i++)
-        ;
-    if (i == nversions && nversions < MAX_TASKS)
-    {
-        versions[nversions].task_id = task_id;
-        versions[nversions++].version = 0;
-    }
-    if (i < MAX_TASKS && version > versions[i].version)
-        versions[i].version = version;
-    pthread_mutex_unlock(&versions_mutex);
-}
-
-static long long known_version(long long task_id)
-{
-    long long v = 0;
-    pthread_mutex_lock(&versions_mutex);
-    for (int i = 0; i < nversions; i++)
-        if (versions[i].task_id == task_id)
-            v = versions[i].version;
-    pthread_mutex_unlock(&versions_mutex);
-    return v;
-}
-
-// Looks for {task_id, version} pairs in data, data.task and data.tasks[].
-static void cache_versions(const cJSON *data)
-{
-    const cJSON *id = cJSON_GetObjectItemCaseSensitive(data, "task_id");
-    const cJSON *v = cJSON_GetObjectItemCaseSensitive(data, "version");
-    if (cJSON_IsNumber(id) && cJSON_IsNumber(v))
-        remember_version((long long)id->valuedouble, (long long)v->valuedouble);
-    const cJSON *task = cJSON_GetObjectItemCaseSensitive(data, "task");
-    if (cJSON_IsObject(task))
-        cache_versions(task);
-    const cJSON *tasks = cJSON_GetObjectItemCaseSensitive(data, "tasks");
-    const cJSON *t;
-    cJSON_ArrayForEach(t, tasks)
-        cache_versions(t);
+    return send_request_ex(type, data, 0);
 }
 
 // ---- Chat, DM & comment display dedup (design slide 25) ---------------------
@@ -202,13 +159,15 @@ static void show(const char *body, uint32_t len)
         const cJSON *id = cJSON_GetObjectItemCaseSensitive(msg, TF_F_ID);
         const cJSON *status = cJSON_GetObjectItemCaseSensitive(msg, TF_F_STATUS);
         char type[32] = "?";
+        int want_gantt = 0;
         long long rid = cJSON_IsNumber(id) ? (long long)id->valuedouble : 0;
-        if (!pending_take(rid, type, sizeof(type)))
+        if (!pending_take(rid, type, sizeof(type), &want_gantt))
             printf("   reply to unknown request #%lld\n", rid);
         else if (cJSON_IsString(status) && strcmp(status->valuestring, TF_STATUS_OK) == 0)
         {
             const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
-            cache_versions(d);
+            int is_snapshot = (strcmp(type, TF_REQ_GET_TASKS) == 0);
+            int affected = gantt_update_from_json(d, is_snapshot);
             if (strcmp(type, TF_REQ_GET_CHAT_HISTORY) == 0 || strcmp(type, TF_REQ_GET_DM_HISTORY) == 0)
             {
                 SeenSet *target = strcmp(type, TF_REQ_GET_DM_HISTORY) == 0 ? &seen_dms : &seen_messages;
@@ -233,6 +192,19 @@ static void show(const char *body, uint32_t len)
             char *data = cJSON_PrintUnformatted(d);
             printf("   %s #%lld OK %s\n", type, rid, data ? data : "");
             cJSON_free(data);
+
+            if (want_gantt)
+            {
+                const cJSON *jp = cJSON_GetObjectItemCaseSensitive(d, "project_id");
+                if (cJSON_IsNumber(jp))
+                    gantt_render((long long)jp->valuedouble);
+            }
+            else if (affected && !is_snapshot)
+            {
+                long long active = gantt_active_project();
+                if (active > 0)
+                    gantt_render(active);
+            }
         }
         else
         {
@@ -248,7 +220,7 @@ static void show(const char *body, uint32_t len)
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, TF_F_TYPE);
         const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
         const char *ev_type = cJSON_IsString(type) ? type->valuestring : "?";
-        cache_versions(d);
+        int affected = gantt_update_from_json(d, 0);
         int dup = 0;
         if (strcmp(ev_type, TF_EV_CHAT_MESSAGE_CREATED) == 0)
         {
@@ -276,6 +248,12 @@ static void show(const char *body, uint32_t len)
             char *data = cJSON_PrintUnformatted(d);
             printf("   EVENT %s %s\n", ev_type, data ? data : "");
             cJSON_free(data);
+        }
+        if (affected)
+        {
+            long long active = gantt_active_project();
+            if (active > 0)
+                gantt_render(active);
         }
     }
     cJSON_Delete(msg);
@@ -345,7 +323,7 @@ static void help(void)
            "  projects                           project <project_id>            members <project_id>\n"
            "  newproject <name>                  invite <project_id> <user_id>\n"
            "  invites [PENDING|ACCEPTED|DECLINED]  accept <invitation_id>        decline <invitation_id>\n"
-           "  tasks <project_id>                 task <task_id>\n"
+           "  tasks <project_id>                 task <task_id>                  gantt <project_id|off>\n"
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
            "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
            "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
@@ -561,7 +539,7 @@ static void run_command(char *line)
                                        : "edit <task_id> <title|description|assignee|start|due> <value|->");
         if ((id = parse_id(w[1], "task_id")) == 0)
             return;
-        long long version = is_status && n > 3 ? parse_id(w[3], "expected_version") : known_version(id);
+        long long version = is_status && n > 3 ? parse_id(w[3], "expected_version") : gantt_known_version(id);
         if (version == 0)
         {
             printf("Version of task %lld unknown: run 'task %lld' first or give it\n", id, id);
@@ -593,6 +571,20 @@ static void run_command(char *line)
             return;
         }
         send_mutation(TF_REQ_UPDATE_TASK, data);
+    }
+    else if (strcmp(cmd, "gantt") == 0)
+    {
+        NEED(2, "gantt <project_id|off>");
+        if (strcmp(w[1], "off") == 0)
+        {
+            gantt_set_active(0);
+            printf("   GANTT auto-refresh disabled\n");
+            return;
+        }
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        gantt_set_active(id);
+        send_request_ex(TF_REQ_GET_TASKS, with_id("project_id", id), 1);
     }
     else if (strcmp(cmd, "chat") == 0)
     {

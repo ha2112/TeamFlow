@@ -12,7 +12,7 @@ COMMON_OBJS := common/cJSON.o common/frame.o
 SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
                server/db.o server/session.o server/password.o server/request.o \
                server/h_auth.o server/h_project.o server/h_task.o server/h_chat.o server/h_comment.o server/h_dm.o
-CLIENT_OBJS := client/main.o
+CLIENT_OBJS := client/main.o client/gantt.o
 
 .PHONY: all test clean
 
@@ -33,7 +33,7 @@ tests/test_frame: tests/test_frame.o common/frame.o
 server/%.o: server/%.c server/*.h common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(SQLITE_CFLAGS) $(CRYPTO_CFLAGS) -c -o $@ $<
 
-client/%.o: client/%.c common/protocol.h common/frame.h
+client/%.o: client/%.c $(wildcard client/*.h) common/protocol.h common/frame.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 common/%.o: common/%.c common/*.h
@@ -53,6 +53,7 @@ test: all tests/test_frame
 	sh tests/test_m3_chat.sh
 	sh tests/test_m3_comments.sh
 	sh tests/test_m3_dm.sh
+	sh tests/test_m3_gantt.sh
 
 clean:
 	rm -f server/server client/client tools/rawclient tests/test_frame */*.o
