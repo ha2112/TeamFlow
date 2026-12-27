@@ -16,6 +16,7 @@
 #include "cJSON.h"
 #include "frame.h"
 #include "protocol.h"
+#include "util.h"
 
 #define MAX_PENDING 64
 
@@ -268,32 +269,19 @@ static void help(void)
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
            "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
            "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
+           "  call <project_id>                  join <call_id>                  leave <call_id>\n"
+           "  endcall <call_id>                  activecall <project_id>\n"
+           "  sdp <call_id> <pc_id> <neg_id> <offer|answer> <sdp>\n"
+           "  ice <call_id> <pc_id> <neg_id> <candidate|null>\n"
            "  ping   help   quit\n");
-}
-
-// Random UUID v4 for operation_id (design slide 19).
-static void new_uuid(char out[37])
-{
-    unsigned char b[16];
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f == NULL || fread(b, 1, sizeof(b), f) != sizeof(b))
-    {
-        for (int i = 0; i < 16; i++)
-            b[i] = (unsigned char)rand();
-    }
-    if (f)
-        fclose(f);
-    b[6] = (unsigned char)((b[6] & 0x0F) | 0x40); // version 4
-    b[8] = (unsigned char)((b[8] & 0x3F) | 0x80); // variant
-    snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2],
-             b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
 }
 
 // Mutations carry a fresh operation_id (design slide 30).
 static void send_mutation(const char *type, cJSON *data)
 {
     char op[37];
-    new_uuid(op);
+    if (tf_uuid_v4(op) < 0)
+        snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
     cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
     send_request(type, data);
 }
@@ -356,7 +344,8 @@ static int word_count(const char *line)
     {
         const char *cmd;
         int words;
-    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}};
+    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
+                  {"edit", 4}, {"sdp", 6}, {"ice", 5}};
     while (*line == ' ')
         line++;
     size_t len = strcspn(line, " ");
@@ -508,6 +497,62 @@ static void run_command(char *line)
             return;
         }
         send_mutation(TF_REQ_UPDATE_TASK, data);
+    }
+    else if (strcmp(cmd, "call") == 0)
+    {
+        NEED(2, "call <project_id>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        send_mutation(TF_REQ_CREATE_CALL, with_id("project_id", id));
+    }
+    else if (strcmp(cmd, "join") == 0 || strcmp(cmd, "leave") == 0 || strcmp(cmd, "endcall") == 0)
+    {
+        NEED(2, "join|leave|endcall <call_id>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        const char *type = strcmp(cmd, "join") == 0    ? TF_REQ_JOIN_CALL
+                           : strcmp(cmd, "leave") == 0 ? TF_REQ_LEAVE_CALL
+                                                       : TF_REQ_END_CALL;
+        send_request(type, with_id("call_id", id));
+    }
+    else if (strcmp(cmd, "activecall") == 0)
+    {
+        NEED(2, "activecall <project_id>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        send_request(TF_REQ_GET_ACTIVE_CALL, with_id("project_id", id));
+    }
+    else if (strcmp(cmd, "sdp") == 0)
+    {
+        NEED(6, "sdp <call_id> <pc_id> <neg_id> <offer|answer> <sdp>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        cJSON *data = with_id("call_id", id);
+        cJSON_AddStringToObject(data, "pc_id", w[2]);
+        cJSON_AddStringToObject(data, "negotiation_id", w[3]);
+        cJSON *desc = cJSON_AddObjectToObject(data, "description");
+        cJSON_AddStringToObject(desc, "type", w[4]);
+        cJSON_AddStringToObject(desc, "sdp", w[5]);
+        send_request(TF_REQ_RTC_DESCRIPTION, data);
+    }
+    else if (strcmp(cmd, "ice") == 0)
+    {
+        NEED(5, "ice <call_id> <pc_id> <neg_id> <candidate|null>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        cJSON *data = with_id("call_id", id);
+        cJSON_AddStringToObject(data, "pc_id", w[2]);
+        cJSON_AddStringToObject(data, "negotiation_id", w[3]);
+        if (strcmp(w[4], "null") == 0)
+            cJSON_AddNullToObject(data, "candidate");
+        else
+        {
+            cJSON *cand = cJSON_AddObjectToObject(data, "candidate");
+            cJSON_AddStringToObject(cand, "candidate", w[4]);
+            cJSON_AddStringToObject(cand, "sdpMid", "0");
+            cJSON_AddNumberToObject(cand, "sdpMLineIndex", 0);
+        }
+        send_request(TF_REQ_ICE_CANDIDATE, data);
     }
     else
         printf("Unknown command '%s' (type help)\n", cmd);
