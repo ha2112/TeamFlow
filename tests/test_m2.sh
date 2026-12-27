@@ -23,7 +23,7 @@ check() { d=$1; shift; if "$@"; then pass "$d"; else bad "$d"; fi; }
 has() { [ "$(grep -cF -- "$2" "$W/$1.out")" -eq "${3:-1}" ]; }
 sql() { sqlite3 "$DB" "$1"; }
 
-"$ROOT/server/server" -p "$PORT" -D "$DB" -l "$W/server.log" > "$W/server.out" 2>&1 &
+"$ROOT/server/server" -p "$PORT" -D "$DB" -l "$W/server.log" -f "$W/storage" > "$W/server.out" 2>&1 &
 SERVER_PID=$!
 sleep 0.5
 

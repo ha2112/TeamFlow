@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TEXT    NOT NULL
 );
 
+-- 1-to-1 direct messages between two users.
+CREATE TABLE IF NOT EXISTS direct_messages (
+    id           INTEGER PRIMARY KEY,        -- increasing, used by after_message_id
+    sender_id    INTEGER NOT NULL REFERENCES users(id),
+    recipient_id INTEGER NOT NULL REFERENCES users(id),
+    text         TEXT    NOT NULL,
+    created_at   TEXT    NOT NULL,
+    CHECK (sender_id != recipient_id)
+);
+
 CREATE TABLE IF NOT EXISTS comments (
     id         INTEGER PRIMARY KEY,
     task_id    INTEGER NOT NULL REFERENCES tasks(id),
@@ -105,6 +115,8 @@ CREATE TABLE IF NOT EXISTS operations (
 
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_chat_project ON chat_messages(project_id, id);
+CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(sender_id, recipient_id, id);
+CREATE INDEX IF NOT EXISTS idx_dm_recipient ON direct_messages(recipient_id, sender_id, id);
 CREATE INDEX IF NOT EXISTS idx_comments_task ON comments(task_id);
 CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id);
 CREATE INDEX IF NOT EXISTS idx_invitations_invitee ON invitations(invitee_id, status);

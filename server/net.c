@@ -46,6 +46,7 @@ static void drop(int slot, const char *why)
     printf("[INFO] conn#%lu %s closed (%s)\n", c->id, c->label, why);
     shutdown(c->fd, SHUT_RDWR);
     session_remove(c);     // no more pushes to it
+    file_on_conn_close(c); // revoke owned transfer grants / abort bound upload (slide 33)
     call_on_conn_leave(c); // detach from any active call and release ref
     conn_unref(c);         // the fd itself closes when the last job lets go
 }

@@ -30,7 +30,7 @@ check() { d=$1; shift; if "$@"; then pass "$d"; else bad "$d"; fi; }
 # =======================================================================================
 # Part 1: Call lifecycle & WebRTC signaling (relay mode + 100 KiB SDP > 64 KiB limit)
 # =======================================================================================
-"$ROOT/server/server" -p "$P_CALL" -D "$W/call.db" -l "$W/call.log" > "$W/call.out" 2>&1 &
+"$ROOT/server/server" -p "$P_CALL" -D "$W/call.db" -l "$W/call.log" -f "$W/call_storage" > "$W/call.out" 2>&1 &
 PIDS="$PIDS $!"
 sleep 0.4
 
@@ -286,7 +286,7 @@ JANUS_PID=$!
 PIDS="$PIDS $JANUS_PID"
 sleep 0.3
 
-"$ROOT/server/server" -p "$P_SFU" -D "$W/call.db" -l "$W/sfu.log" -S "http://127.0.0.1:$P_JANUS/janus" > "$W/sfu.out" 2>&1 &
+"$ROOT/server/server" -p "$P_SFU" -D "$W/call.db" -l "$W/sfu.log" -f "$W/sfu_storage" -S "http://127.0.0.1:$P_JANUS/janus" > "$W/sfu.out" 2>&1 &
 PIDS="$PIDS $!"
 sleep 0.4
 
