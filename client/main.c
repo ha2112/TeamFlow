@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -17,6 +18,8 @@
 #include "frame.h"
 #include "gantt.h"
 #include "protocol.h"
+#include "transfer.h"
+#include "util.h"
 
 #define MAX_PENDING 64
 
@@ -27,17 +30,22 @@ static atomic_long last_recv; // time() of the last frame received
 static atomic_int quitting;   // set on quit, so our own close is not reported
 
 // Requests waiting for their RES, so replies can be matched by id (design slide 16).
-static struct
+typedef struct
 {
     long long id;
     char type[32];
-    int want_gantt;
-} pending[MAX_PENDING];
+    int want_gantt;     // 1 when GET_TASKS was triggered by the 'gantt' command
+    long long ref_id;   // file_id for DOWNLOAD_FILE
+    long long ref_size; // local file size for UPLOAD_FILE
+    char path[512];     // local_path for UPLOAD_FILE or save_path for DOWNLOAD_FILE
+} PendingReq;
+
+static PendingReq pending[MAX_PENDING];
 static long long next_id = 1;
 static pthread_mutex_t pending_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-// Returns the type of the matched request (copied into type), or 0 if the id is unknown.
-static int pending_take(long long id, char *type, size_t size, int *want_gantt)
+// Copies the matched pending entry into out and clears the slot. Returns 1 if found.
+static int pending_take(long long id, PendingReq *out)
 {
     int found = 0;
     pthread_mutex_lock(&pending_mutex);
@@ -45,11 +53,8 @@ static int pending_take(long long id, char *type, size_t size, int *want_gantt)
     {
         if (pending[i].id == id)
         {
-            snprintf(type, size, "%s", pending[i].type);
-            if (want_gantt)
-                *want_gantt = pending[i].want_gantt;
-            pending[i].id = 0;
-            pending[i].want_gantt = 0;
+            *out = pending[i];
+            memset(&pending[i], 0, sizeof(pending[i]));
             found = 1;
             break;
         }
@@ -59,7 +64,8 @@ static int pending_take(long long id, char *type, size_t size, int *want_gantt)
 }
 
 // Sends REQ {id,type,data}; takes ownership of data. Returns the id, or -1.
-static long long send_request_ex(const char *type, cJSON *data, int want_gantt)
+static long long send_request_meta(const char *type, cJSON *data, int want_gantt,
+                                   long long ref_id, long long ref_size, const char *path)
 {
     pthread_mutex_lock(&pending_mutex);
     int slot = -1;
@@ -69,9 +75,14 @@ static long long send_request_ex(const char *type, cJSON *data, int want_gantt)
     long long id = slot >= 0 ? next_id++ : -1;
     if (slot >= 0)
     {
+        memset(&pending[slot], 0, sizeof(pending[slot]));
         pending[slot].id = id;
         snprintf(pending[slot].type, sizeof(pending[slot].type), "%s", type);
         pending[slot].want_gantt = want_gantt;
+        pending[slot].ref_id = ref_id;
+        pending[slot].ref_size = ref_size;
+        if (path)
+            snprintf(pending[slot].path, sizeof(pending[slot].path), "%s", path);
     }
     pthread_mutex_unlock(&pending_mutex);
     if (id < 0)
@@ -103,12 +114,17 @@ static long long send_request_ex(const char *type, cJSON *data, int want_gantt)
     return id;
 }
 
-static long long send_request(const char *type, cJSON *data)
+static long long send_request_ex(const char *type, cJSON *data, int want_gantt)
 {
-    return send_request_ex(type, data, 0);
+    return send_request_meta(type, data, want_gantt, 0, 0, NULL);
 }
 
-// ---- Chat, DM & comment display dedup (design slide 25) ---------------------
+static long long send_request(const char *type, cJSON *data)
+{
+    return send_request_meta(type, data, 0, 0, 0, NULL);
+}
+
+// ---- Chat & comment display dedup (design slide 25) -------------------------
 #define MAX_SEEN_IDS 1024
 typedef struct
 {
@@ -122,6 +138,7 @@ static SeenSet seen_dms;
 static SeenSet seen_comments;
 static pthread_mutex_t seen_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+// Returns 1 if id is new (and records it), 0 if already seen.
 static int seen_mark(SeenSet *s, long long id)
 {
     if (id <= 0)
@@ -129,8 +146,13 @@ static int seen_mark(SeenSet *s, long long id)
     int is_new = 1;
     pthread_mutex_lock(&seen_mutex);
     for (int i = 0; i < s->count; i++)
+    {
         if (s->ids[i] == id)
+        {
             is_new = 0;
+            break;
+        }
+    }
     if (is_new)
     {
         s->ids[s->next] = id;
@@ -140,6 +162,39 @@ static int seen_mark(SeenSet *s, long long id)
     }
     pthread_mutex_unlock(&seen_mutex);
     return is_new;
+}
+
+static void record_chat_messages(const cJSON *messages)
+{
+    const cJSON *m;
+    cJSON_ArrayForEach(m, messages)
+    {
+        const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
+        if (cJSON_IsNumber(mid))
+            seen_mark(&seen_messages, (long long)mid->valuedouble);
+    }
+}
+
+static void record_dm_messages(const cJSON *messages)
+{
+    const cJSON *m;
+    cJSON_ArrayForEach(m, messages)
+    {
+        const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
+        if (cJSON_IsNumber(mid))
+            seen_mark(&seen_dms, (long long)mid->valuedouble);
+    }
+}
+
+static void record_comments(const cJSON *comments)
+{
+    const cJSON *c;
+    cJSON_ArrayForEach(c, comments)
+    {
+        const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
+        if (cJSON_IsNumber(cid))
+            seen_mark(&seen_comments, (long long)cid->valuedouble);
+    }
 }
 
 // One readable line after the raw [RECV] print.
@@ -158,48 +213,52 @@ static void show(const char *body, uint32_t len)
     {
         const cJSON *id = cJSON_GetObjectItemCaseSensitive(msg, TF_F_ID);
         const cJSON *status = cJSON_GetObjectItemCaseSensitive(msg, TF_F_STATUS);
-        char type[32] = "?";
-        int want_gantt = 0;
+        PendingReq pr;
         long long rid = cJSON_IsNumber(id) ? (long long)id->valuedouble : 0;
-        if (!pending_take(rid, type, sizeof(type), &want_gantt))
+        if (!pending_take(rid, &pr))
             printf("   reply to unknown request #%lld\n", rid);
         else if (cJSON_IsString(status) && strcmp(status->valuestring, TF_STATUS_OK) == 0)
         {
             const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
-            int is_snapshot = (strcmp(type, TF_REQ_GET_TASKS) == 0);
-            int affected = gantt_update_from_json(d, is_snapshot);
-            if (strcmp(type, TF_REQ_GET_CHAT_HISTORY) == 0 || strcmp(type, TF_REQ_GET_DM_HISTORY) == 0)
-            {
-                SeenSet *target = strcmp(type, TF_REQ_GET_DM_HISTORY) == 0 ? &seen_dms : &seen_messages;
-                const cJSON *m;
-                cJSON_ArrayForEach(m, cJSON_GetObjectItemCaseSensitive(d, "messages"))
-                {
-                    const cJSON *mid = cJSON_GetObjectItemCaseSensitive(m, "message_id");
-                    if (cJSON_IsNumber(mid))
-                        seen_mark(target, (long long)mid->valuedouble);
-                }
-            }
-            else if (strcmp(type, TF_REQ_GET_COMMENTS) == 0)
-            {
-                const cJSON *c;
-                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "comments"))
-                {
-                    const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
-                    if (cJSON_IsNumber(cid))
-                        seen_mark(&seen_comments, (long long)cid->valuedouble);
-                }
-            }
+            int is_snapshot = (strcmp(pr.type, TF_REQ_GET_TASKS) == 0);
+            int gantt_affected = gantt_update_from_json(d, is_snapshot);
+            if (strcmp(pr.type, TF_REQ_GET_CHAT_HISTORY) == 0)
+                record_chat_messages(cJSON_GetObjectItemCaseSensitive(d, "messages"));
+            else if (strcmp(pr.type, TF_REQ_GET_DM_HISTORY) == 0)
+                record_dm_messages(cJSON_GetObjectItemCaseSensitive(d, "messages"));
+            else if (strcmp(pr.type, TF_REQ_GET_COMMENTS) == 0)
+                record_comments(cJSON_GetObjectItemCaseSensitive(d, "comments"));
             char *data = cJSON_PrintUnformatted(d);
-            printf("   %s #%lld OK %s\n", type, rid, data ? data : "");
+            printf("   %s #%lld OK %s\n", pr.type, rid, data ? data : "");
             cJSON_free(data);
 
-            if (want_gantt)
+            if (strcmp(pr.type, TF_REQ_UPLOAD_FILE) == 0 && pr.path[0])
+            {
+                const cJSON *juid = cJSON_GetObjectItemCaseSensitive(d, "upload_id");
+                const cJSON *jtok = cJSON_GetObjectItemCaseSensitive(d, "transfer_token");
+                const cJSON *jcs = cJSON_GetObjectItemCaseSensitive(d, "chunk_size");
+                if (cJSON_IsNumber(juid) && cJSON_IsString(jtok))
+                    transfer_start_upload((long long)juid->valuedouble, jtok->valuestring,
+                                          cJSON_IsNumber(jcs) ? (long long)jcs->valuedouble : TF_CHUNK_RAW_MAX,
+                                          pr.path, pr.ref_size);
+            }
+            else if (strcmp(pr.type, TF_REQ_DOWNLOAD_FILE) == 0 && pr.path[0])
+            {
+                const cJSON *jdid = cJSON_GetObjectItemCaseSensitive(d, "download_id");
+                const cJSON *jtok = cJSON_GetObjectItemCaseSensitive(d, "token");
+                const cJSON *jsz = cJSON_GetObjectItemCaseSensitive(d, "size");
+                const cJSON *jhash = cJSON_GetObjectItemCaseSensitive(d, "hash");
+                if (cJSON_IsNumber(jdid) && cJSON_IsString(jtok) && cJSON_IsNumber(jsz) && cJSON_IsString(jhash))
+                    transfer_start_download(pr.ref_id, (long long)jdid->valuedouble, jtok->valuestring,
+                                            (long long)jsz->valuedouble, jhash->valuestring, pr.path);
+            }
+            else if (pr.want_gantt)
             {
                 const cJSON *jp = cJSON_GetObjectItemCaseSensitive(d, "project_id");
                 if (cJSON_IsNumber(jp))
                     gantt_render((long long)jp->valuedouble);
             }
-            else if (affected && !is_snapshot)
+            else if (gantt_affected && !is_snapshot)
             {
                 long long active = gantt_active_project();
                 if (active > 0)
@@ -211,7 +270,7 @@ static void show(const char *body, uint32_t len)
             const cJSON *error = cJSON_GetObjectItemCaseSensitive(msg, TF_F_ERROR);
             const cJSON *code = cJSON_GetObjectItemCaseSensitive(error, TF_F_CODE);
             const cJSON *text = cJSON_GetObjectItemCaseSensitive(error, TF_F_MESSAGE);
-            printf("   %s #%lld ERROR %s: %s\n", type, rid, cJSON_IsString(code) ? code->valuestring : "?",
+            printf("   %s #%lld ERROR %s: %s\n", pr.type, rid, cJSON_IsString(code) ? code->valuestring : "?",
                    cJSON_IsString(text) ? text->valuestring : "");
         }
     }
@@ -220,7 +279,8 @@ static void show(const char *body, uint32_t len)
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, TF_F_TYPE);
         const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
         const char *ev_type = cJSON_IsString(type) ? type->valuestring : "?";
-        int affected = gantt_update_from_json(d, 0);
+        int gantt_affected = gantt_update_from_json(d, 0);
+
         int dup = 0;
         if (strcmp(ev_type, TF_EV_CHAT_MESSAGE_CREATED) == 0)
         {
@@ -243,13 +303,14 @@ static void show(const char *body, uint32_t len)
             if (cJSON_IsNumber(cid) && !seen_mark(&seen_comments, (long long)cid->valuedouble))
                 dup = 1;
         }
+
         if (!dup)
         {
             char *data = cJSON_PrintUnformatted(d);
             printf("   EVENT %s %s\n", ev_type, data ? data : "");
             cJSON_free(data);
         }
-        if (affected)
+        if (gantt_affected)
         {
             long long active = gantt_active_project();
             if (active > 0)
@@ -330,32 +391,16 @@ static void help(void)
            "  chat <project_id> <text>           history <project_id> [after_message_id]\n"
            "  dm <user_id> <text>                dmhistory <user_id> [after_message_id]\n"
            "  comment <task_id> <text>           comments <task_id>\n"
+           "  upload <task_id> <local_path>      download <file_id> <save_path>   tstatus <upload_id>\n"
            "  ping   help   quit\n");
-}
-
-// Random UUID v4 for operation_id (design slide 19).
-static void new_uuid(char out[37])
-{
-    unsigned char b[16];
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f == NULL || fread(b, 1, sizeof(b), f) != sizeof(b))
-    {
-        for (int i = 0; i < 16; i++)
-            b[i] = (unsigned char)rand();
-    }
-    if (f)
-        fclose(f);
-    b[6] = (unsigned char)((b[6] & 0x0F) | 0x40); // version 4
-    b[8] = (unsigned char)((b[8] & 0x3F) | 0x80); // variant
-    snprintf(out, 37, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", b[0], b[1], b[2],
-             b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
 }
 
 // Mutations carry a fresh operation_id (design slide 30).
 static void send_mutation(const char *type, cJSON *data)
 {
     char op[37];
-    new_uuid(op);
+    if (tf_uuid_v4(op) < 0)
+        snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
     cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
     send_request(type, data);
 }
@@ -418,8 +463,10 @@ static int word_count(const char *line)
     {
         const char *cmd;
         int words;
-    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
-                  {"edit", 4}, {"chat", 3}, {"dm", 3}, {"comment", 3}};
+    } counts[] = {
+        {"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
+        {"edit", 4}, {"chat", 3}, {"dm", 3}, {"comment", 3}, {"upload", 3}, {"download", 3},
+    };
     while (*line == ' ')
         line++;
     size_t len = strcspn(line, " ");
@@ -572,20 +619,6 @@ static void run_command(char *line)
         }
         send_mutation(TF_REQ_UPDATE_TASK, data);
     }
-    else if (strcmp(cmd, "gantt") == 0)
-    {
-        NEED(2, "gantt <project_id|off>");
-        if (strcmp(w[1], "off") == 0)
-        {
-            gantt_set_active(0);
-            printf("   GANTT auto-refresh disabled\n");
-            return;
-        }
-        if ((id = parse_id(w[1], "project_id")) == 0)
-            return;
-        gantt_set_active(id);
-        send_request_ex(TF_REQ_GET_TASKS, with_id("project_id", id), 1);
-    }
     else if (strcmp(cmd, "chat") == 0)
     {
         NEED(3, "chat <project_id> <text>");
@@ -660,6 +693,56 @@ static void run_command(char *line)
             return;
         send_request(TF_REQ_GET_COMMENTS, with_id("task_id", id));
     }
+    else if (strcmp(cmd, "gantt") == 0)
+    {
+        NEED(2, "gantt <project_id|off>");
+        if (strcmp(w[1], "off") == 0)
+        {
+            gantt_set_active(0);
+            printf("   GANTT auto-refresh disabled\n");
+            return;
+        }
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        gantt_set_active(id);
+        send_request_ex(TF_REQ_GET_TASKS, with_id("project_id", id), 1);
+    }
+    else if (strcmp(cmd, "upload") == 0)
+    {
+        NEED(3, "upload <task_id> <local_path>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        struct stat st;
+        if (stat(w[2], &st) < 0 || !S_ISREG(st.st_mode))
+        {
+            printf("Cannot read regular file '%s'\n", w[2]);
+            return;
+        }
+        const char *base = strrchr(w[2], '/');
+        base = base ? base + 1 : w[2];
+        char op[37];
+        if (tf_uuid_v4(op) < 0)
+            snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddStringToObject(data, "file_name", base);
+        cJSON_AddNumberToObject(data, "size", (double)st.st_size);
+        cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
+        send_request_meta(TF_REQ_UPLOAD_FILE, data, 0, id, (long long)st.st_size, w[2]);
+    }
+    else if (strcmp(cmd, "download") == 0)
+    {
+        NEED(3, "download <file_id> <save_path>");
+        if ((id = parse_id(w[1], "file_id")) == 0)
+            return;
+        send_request_meta(TF_REQ_DOWNLOAD_FILE, with_id("file_id", id), 0, id, 0, w[2]);
+    }
+    else if (strcmp(cmd, "tstatus") == 0)
+    {
+        NEED(2, "tstatus <upload_id>");
+        if ((id = parse_id(w[1], "upload_id")) == 0)
+            return;
+        send_request(TF_REQ_GET_TRANSFER_STATUS, with_id("upload_id", id));
+    }
     else
         printf("Unknown command '%s' (type help)\n", cmd);
 #undef NEED
@@ -687,6 +770,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     printf("Connected to %s:%d\n", host, port);
+    transfer_init(host, port);
     atomic_store(&last_send, (long)time(NULL));
     atomic_store(&last_recv, (long)time(NULL));
     help();
@@ -704,9 +788,10 @@ int main(int argc, char **argv)
         run_command(line);
     }
 
-    // Give replies already on the way a moment to print, then leave.
+    // Give replies and any background file transfers a moment to finish before leaving.
     struct timespec ts = {0, 300000000L};
     nanosleep(&ts, NULL);
+    transfer_wait_all();
     atomic_store(&quitting, 1);
     shutdown(server_fd, SHUT_RDWR);
     pthread_join(receiver, NULL);

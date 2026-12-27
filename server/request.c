@@ -13,7 +13,7 @@
 
 long long req_user(const Req *r)
 {
-    return atomic_load(&r->c->user_id);
+    return r->user_override ? r->user_override : atomic_load(&r->c->user_id);
 }
 
 void req_ok(Req *r, cJSON *data)
@@ -119,6 +119,15 @@ void req_end(Req *r)
             req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
         }
     }
+    r->in_tx = 0;
+    db_unlock();
+}
+
+void req_abort(Req *r)
+{
+    if (!r->in_tx)
+        return;
+    db_exec("ROLLBACK");
     r->in_tx = 0;
     db_unlock();
 }

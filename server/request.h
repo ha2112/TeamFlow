@@ -29,6 +29,9 @@ typedef struct
 
     int in_tx; // the db lock is held and a transaction is open
 
+    long long user_override; // effective user_id for bound file sockets (e.g. FINISH_UPLOAD)
+    int res_sent;            // 1 when handler already sent RES OK before streaming EVENTs
+
     cJSON *res;           // RES OK data
     const char *err_code; // or RES ERROR
     char err_msg[160];
@@ -40,6 +43,8 @@ typedef struct
 long long req_user(const Req *r);
 
 void req_ok(Req *r, cJSON *data);
+// Sends RES OK immediately (for READ_FILE before streaming EVENT FILE_CHUNK); takes ownership of data.
+void req_send_ok_now(Req *r, cJSON *data);
 // Always returns -1 so handlers can write: return req_error(...);
 int req_error(Req *r, const char *code, const char *fmt, ...);
 // Queues an EVENT {kind,type,data}; takes ownership of data and copies users.
@@ -62,5 +67,7 @@ size_t utf8_chars(const char *s);
 
 // Ends the transaction (commit, or rollback on error) and releases the lock.
 void req_end(Req *r);
+// Rolls back an open read/pre-check transaction without recording an operation_id.
+void req_abort(Req *r);
 
 #endif

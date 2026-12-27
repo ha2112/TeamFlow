@@ -52,6 +52,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | M3 Task Comments: ADD_COMMENT, GET_COMMENTS, COMMENT_ADDED | ĐC | verified | `tests/test_m3_comments.sh` (11/11 PASS): ADD_COMMENT + COMMENT_ADDED push, `operation_id` replay & IDEMPOTENCY_CONFLICT, missing task NOT_FOUND, non-member PERMISSION_DENIED with 0 EVENTs, CLI `comment`/`comments` + display dedup. |
 | M3 1-to-1 Direct Messages: SEND_DM, GET_DM_HISTORY, DM_RECEIVED | ĐC | verified | `tests/test_m3_dm.sh` (13/13 PASS) + `tests/test_schema.sh` (13/13 PASS): 2-way realtime DM, `after_message_id` filtering, `operation_id` replay & IDEMPOTENCY_CONFLICT, self-DM / missing user checks, strict privacy isolation (3rd member in same project gets 0 DMs and empty history), CLI `dm`/`dmhistory` + display dedup. |
 | M3 ASCII Gantt from GET_TASKS with live refresh | ĐC | verified | `client/gantt.[ch]`, `tests/test_m3_gantt.sh` (4/4 PASS): renders date bars with `.`/`=`/`#` status symbols + unscheduled tasks, and auto-refreshes on `TASK_UPDATED`. |
+| Separate-socket file transfer (10 MiB, SHA-256, tokens) | ĐC | verified | `common/util.[ch]`, `server/h_file.c`, `client/transfer.[ch]`: `UPLOAD_FILE`/`BIND_TRANSFER`/`FILE_CHUNK`/`FINISH_UPLOAD`/`CANCEL_UPLOAD`/`GET_TRANSFER_STATUS`/`DOWNLOAD_FILE`/`BIND_DOWNLOAD`/`READ_FILE`; server-generated paths; LOGOUT grant revocation & token TTL (`-T`); `tests/test_m3_file.sh` 23/23 PASS (10 MiB & 0-byte SHA-256 round-trip, concurrent requests < 1 s during upload). |
 
 ## Decision log
 
@@ -78,6 +79,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-27 — `dc/m3-file-socket`: implemented separate-socket file upload/download with Base64 chunking, SHA-256 verification, server-generated storage paths, token expiry (`-T`), LOGOUT grant revocation, and background client transfer workers; `tests/test_m3_file.sh` verified.
 - 2026-12-27 — M3 ASCII Gantt on branch `dc/m3-gantt`: task cache + ASCII Gantt renderer (`client/gantt.[ch]`), `gantt <project_id|off>` CLI command + live refresh on `TASK_UPDATED` (`client/main.c`), and `tests/test_m3_gantt.sh` (4 checks). `make test` PASS on Linux.
 - 2026-12-27 — M3 1-to-1 DM on branch `dc/m3-dm`: `direct_messages` table (`schema.sql`), `SEND_DM` / `GET_DM_HISTORY` / `DM_RECEIVED` (`common/protocol.h`, `server/h_dm.c`), CLI `dm` / `dmhistory` + dedup (`client/main.c`), and `tests/test_m3_dm.sh` (13 checks) + `tests/test_schema.sh`. `make test` PASS on Linux.
 - 2026-12-27 — M3 task comments on branch `dc/m3-comments`: `ADD_COMMENT` / `GET_COMMENTS` (`server/h_comment.c`), CLI `comment` / `comments` + display dedup (`client/main.c`), and `tests/test_m3_comments.sh` (11 checks). `make test` PASS on Linux.
