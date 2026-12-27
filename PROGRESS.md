@@ -13,21 +13,21 @@ Plan: [PLAN.md](./PLAN.md). Team: Trịnh Hồng Anh (HA), Phạm Đức Cườn
 
 ## Current state
 
-- **Phase:** M0, M1 and M2 done on branch `HA`, verified on macOS only. ĐC paused M2 to learn the project, so HA's agent wrote all of M2 (including ĐC's task and client parts). `main` was fast-forwarded to `HA` at the M1 commit (local only, not pushed). The D1 video spike is not done: D1 is still undecided.
-- **Code:** frame codec with `[SEND]`/`[RECV]` printing (`common/frame.c`). Server (`server/`): `select()` I/O thread, bounded pool, per-connection send lock, log file (passwords redacted), SQLite with one transaction per request (`db.c`, `request.c`), sessions and EVENT push (`session.c`), PBKDF2 passwords (`password.c`), handlers for accounts, projects, invitations and tasks (`h_auth.c`, `h_project.c`, `h_task.c`). Test tool `tools/rawclient`. Terminal client with commands for every M2 request, generated `operation_id`s and a task version cache (`client/main.c`).
-- **Commands:** `make` builds `server/server`, `client/client`, `tools/rawclient`. `make test` runs the schema, frame, network and M2 tests. Needs `pkg-config`, OpenSSL (libcrypto) and SQLite 3 dev files.
-- **Run by hand (from the repo root):** `./server/server` (options `-p port -w workers -q queue -l logfile -D database -s schema -d delay_ms`; creates `teamflow.db` and `server.log`), then `./client/client 127.0.0.1 3000` in two more terminals and type `help`.
-- **Next step:** ĐC reads and reviews M0 to M2 and runs `make && make test` on his laptop (D4); choose the SFU and media library for D1 (WebRTC) and run the spike; settle D3, D5; start M3.
+- **Phase:** M0, M1, M2, M3 and M4 core (calls, WebRTC signaling, Janus HTTP SFU adapter, TLS on main + file sockets, client reconnect + catch-up, full ACL sweep) merged into `main` via PRs #1–#10 and verified on Linux (GCC 15.2.0, SQLite 3.46.1, OpenSSL 3.5.5). Still remaining: live WebRTC media client (`tf-call` + live Janus VideoRoom camera test between two machines, D1), macOS re-verification (D4), and M5 (final demo & report).
+- **Code:** frame codec with `[SEND]`/`[RECV]` printing (`common/frame.c`), strict Base64/UUID/random helpers (`common/util.c`), OpenSSL TLS 1.2+ transport (`common/tls.c`). Server (`server/`): `select()` I/O thread with `SSL_pending()` support, bounded pool, per-connection send/SSL lock, log file (passwords redacted), SQLite with one transaction per request (`db.c`, `request.c`), sessions and EVENT push (`session.c`), PBKDF2 passwords (`password.c`), Janus VideoRoom HTTP adapter (`sfu.c`), and handlers for accounts (`h_auth.c`), projects/invitations (`h_project.c`), tasks (`h_task.c`), group chat (`h_chat.c`), comments (`h_comment.c`), 1-to-1 DMs (`h_dm.c`), separate-socket file transfer (`h_file.c`), and calls/signaling (`h_call.c`). Test tool `tools/rawclient`. Modular terminal client (`client/`): `main.c` (entrypoint), `conn.c` (TLS, pending table, PING, reconnect & catch-up), `render.c` (RES/EVENT display & dedup), `cli.c` (command parser), `gantt.c` (task cache + live ASCII Gantt), and `transfer.c` (background TLS/plaintext file-socket upload/download).
+- **Commands:** `make` builds `server/server`, `client/client`, `tools/rawclient`. `make test` runs all 13 test suites (schema, frame, net, M2, M3 chat/comments/DM/Gantt/file, M4 calls/TLS/reconnect, ACL). Needs `pkg-config`, OpenSSL (`libssl` + `libcrypto`) and SQLite 3 dev files.
+- **Run by hand (from the repo root):** `./server/server` (options `-p port -w workers -q queue -l logfile -D database -s schema -f storage -T token_ttl_sec -S janus_url -C cert.pem -K key.pem -d delay_ms`), then `./client/client [--tls --ca cert.pem] [-i idle_sec -t timeout_sec] 127.0.0.1 3000` in two more terminals and type `help`.
+- **Next step:** Re-verify `make && make test` on macOS (D4); build live WebRTC media client (`tf-call` / browser bridge) for D1; update final demo script and write M5 report.
 
 ## Milestone status
 
 | Milestone | Owner(s) | Status | Evidence |
 | --- | --- | --- | --- |
-| M0 Contract and skeleton | both | verified (macOS) | `make` builds with 0 warnings; `make test` 11/11 PASS (2026-12-08, Apple clang 21, SQLite 3.54.0, OpenSSL 4.1.0). Not yet built on ĐC's machine. |
-| M1 Networking foundation | HA server, ĐC frame/client | verified (macOS), awaiting ĐC review | `make test` exit 0 on 2026-12-08: schema 11/11, frame 15/15, network 23/23; network tests passed twice in a row; clean rebuild with 0 warnings. |
-| M2 Core workflow (+ D1 spike) | HA auth/projects, ĐC tasks/spike | verified (macOS) except D1 spike | `make test` exit 0 on 2026-12-08: schema 11/11, frame 15/15, network 23/23, M2 54/54 (103 checks); network and M2 suites passed 3 runs in a row; clean rebuild with 0 warnings. D1 spike not started (D1 undecided). |
-| M3 Collaboration | ĐC chat/Gantt, HA files | todo | — |
-| M4 Integration | HA calls/reconnect/TLS, ĐC media | todo | — |
+| M0 Contract and skeleton | both | verified (macOS + Linux) | `make` builds with 0 warnings; `make test` PASS on both macOS and Linux. |
+| M1 Networking foundation | HA server, ĐC frame/client | verified (macOS + Linux) | `tests/test_frame` (15/15) + `tests/test_net.sh` (23/23) PASS with 0 warnings. |
+| M2 Core workflow (+ D1 spike) | HA auth/projects, ĐC tasks/spike | verified (macOS + Linux) except D1 spike | `tests/test_m2.sh` (54/54) PASS with 0 warnings. D1 live media spike pending. |
+| M3 Collaboration | ĐC chat/DM/comments/Gantt, HA files | verified (Linux) | PRs #1–#5 merged: `test_m3_chat.sh` (13/13), `test_m3_comments.sh` (11/11), `test_m3_dm.sh` (13/13), `test_m3_gantt.sh` (4/4), `test_m3_file.sh` (23/23) all PASS with 0 warnings. |
+| M4 Integration | HA calls/reconnect/TLS, ĐC media | doing (calls, signaling, SFU adapter, reconnect, TLS, ACL verified; live WebRTC media `tf-call` pending) | PRs #6–#10 merged: `test_m4_calls.sh` (20/20), `test_m4_tls.sh` (6/6), `test_m4_reconnect.sh` (5/5), `test_acl.sh` (31/31) all PASS with 0 warnings. |
 | M5 Demo and report | both | todo | — |
 
 ## Task status
@@ -57,6 +57,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Calls, WebRTC signaling & Janus SFU HTTP adapter | ĐC | verified | `server/h_call.c`, `server/sfu.[ch]`, `client/cli.c`: `CREATE_CALL`/`JOIN_CALL`/`LEAVE_CALL`/`END_CALL`/`GET_ACTIVE_CALL`/`RTC_DESCRIPTION`/`ICE_CANDIDATE`; >64 KiB SDP support; auto-detach on disconnect/logout; optional `-S <janus_url>` HTTP VideoRoom adapter with `SFU_UNAVAILABLE` rollback; `tests/test_m4_calls.sh` 20/20 PASS. |
 | TLS 1.2+ transport on main & file sockets (`common/tls`, `-C`/`-K`, `--tls`/`--ca`) | ĐC | verified | `common/tls.[ch]`, `server/conn.[ch]`, `server/net.[ch]`, `server/main.c`, `client/conn.[ch]`, `client/transfer.[ch]`, `client/main.c`: OpenSSL TLS 1.2+ with serialized non-blocking I/O and `SSL_pending()` handling; `tests/test_m4_tls.sh` 6/6 PASS (s_client, main + 1 MiB file socket over TLS, wire capture 0 plaintext, untrusted CA rejection, pipelined 5-frame record). |
 | Client reconnect, retry dedup, chat/DM/task catch-up & PING timeout | ĐC | verified | `client/conn.[ch]`, `client/render.c`, `client/cli.c`, `client/main.c`: exponential backoff reconnect, automatic re-`LOGIN`, queued mutation retry retaining `operation_id`, catch-up (`LIST_PROJECTS`, `LIST_INVITATIONS`, `GET_TASKS`, `GET_CHAT_HISTORY`/`GET_DM_HISTORY` with `after_message_id`), configurable `-i`/`-t` PING timeout; `tests/test_m4_reconnect.sh` 5/5 PASS. |
+| Access-control (ACL) full sweep | ĐC | verified | `tests/test_acl.sh` 31/31 PASS across all M2+M3+M4 actions: all 31 protected guest actions (`NOT_LOGGED_IN`), outsider project/task/chat/comment/DM/file/call checks (`PERMISSION_DENIED`/`NOT_FOUND`, 0 leaks, 0 `EVENT`s), and non-owner `INVITE_MEMBER` & `END_CALL` (`PERMISSION_DENIED`). |
 
 ## Decision log
 
@@ -83,6 +84,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-27 — `dc/m4-acl`: expanded access-control sweep `tests/test_acl.sh` across all M2+M3+M4 actions (guest, outsider, non-owner); 31/31 PASS. All 10 feature PRs (#1–#10) merged into `main`.
 - 2026-12-27 — `dc/m4-reconnect`: implemented client auto-reconnect with exponential backoff, automatic re-LOGIN, queued mutation retry retaining `operation_id`, full state catch-up (tasks, chat & DM `after_message_id`), and `-i`/`-t` PING liveness timeout; `tests/test_m4_reconnect.sh` 5/5 PASS.
 - 2026-12-27 — `dc/m4-tls`: implemented OpenSSL TLS 1.2+ transport (`common/tls.[ch]`) across both main and file sockets (`-C`/`-K` with `SSL_pending()` before `select()`, client `--tls`/`--ca`/`--insecure`); `tests/test_m4_tls.sh` 6/6 PASS.
 - 2026-12-27 — `dc/m4-calls`: implemented call lifecycle, WebRTC SDP/ICE signaling (>64 KiB SDP support, auto-leave on disconnect/logout), optional Janus SFU HTTP adapter (`-S`), and CLI call commands; `tests/test_m4_calls.sh` 20/20 PASS.
