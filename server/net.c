@@ -87,7 +87,7 @@ static void feed(int slot)
     }
 }
 
-static void accept_one(int listenfd)
+static void accept_one(int listenfd, SSL_CTX *ssl_ctx)
 {
     static unsigned long next_id = 1;
     struct sockaddr_in peer;
@@ -120,20 +120,33 @@ static void accept_one(int listenfd)
     struct timeval send_timeout = {.tv_sec = 2, .tv_usec = 0};
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
 
-    Conn *c = conn_new(fd, next_id++, label);
+    SSL *ssl = NULL;
+    if (ssl_ctx)
+    {
+        ssl = tls_accept(ssl_ctx, fd);
+        if (ssl == NULL)
+        {
+            log_line("TLS handshake failed from %s", label);
+            close(fd);
+            return;
+        }
+    }
+
+    Conn *c = conn_new(fd, ssl, next_id++, label);
     if (c == NULL)
     {
+        tls_close(ssl);
         close(fd);
         return;
     }
     conns[slot] = c;
     session_add(c);
     active++;
-    log_line("conn#%lu %s accepted, active=%d", c->id, label, active);
-    printf("[INFO] conn#%lu %s connected\n", c->id, label);
+    log_line("conn#%lu %s accepted%s, active=%d", c->id, label, ssl ? " (TLS)" : "", active);
+    printf("[INFO] conn#%lu %s connected%s\n", c->id, label, ssl ? " (TLS)" : "");
 }
 
-int net_run(int port)
+int net_run(int port, SSL_CTX *ssl_ctx)
 {
     int listenfd = socket(AF_INET, SOCK_STREAM, 0);
     if (listenfd < 0)
@@ -163,9 +176,9 @@ int net_run(int port)
     fcntl(wake_pipe[0], F_SETFL, O_NONBLOCK);
     fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK);
 
-    printf("[INFO] TeamFlow server listening on port %d\n", port);
+    printf("[INFO] TeamFlow server listening on port %d%s\n", port, ssl_ctx ? " (TLS)" : "");
     fflush(stdout);
-    log_line("listening on port %d", port);
+    log_line("listening on port %d%s", port, ssl_ctx ? " (TLS)" : "");
 
     static char chunk[RECV_CHUNK];
     for (;;)
@@ -181,6 +194,10 @@ int net_run(int port)
                 feed(i);
         }
 
+        // Check SSL_pending() before blocking in select() (PLAN.md D2).
+        int ssl_ready[MAX_CONNS] = {0};
+        int any_ssl_pending = 0;
+
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(listenfd, &readable);
@@ -192,12 +209,24 @@ int net_run(int port)
             // A busy connection is not read: its requests are handled in order.
             if (c == NULL || atomic_load(&c->busy) || c->rbuf.len >= RBUF_LIMIT)
                 continue;
+            if (c->ssl)
+            {
+                pthread_mutex_lock(&c->send_mutex);
+                int pend = tls_pending(c->ssl);
+                pthread_mutex_unlock(&c->send_mutex);
+                if (pend > 0)
+                {
+                    ssl_ready[i] = 1;
+                    any_ssl_pending = 1;
+                }
+            }
             FD_SET(c->fd, &readable);
             if (c->fd > maxfd)
                 maxfd = c->fd;
         }
 
-        if (select(maxfd + 1, &readable, NULL, NULL, NULL) < 0)
+        struct timeval zero_tv = {0, 0};
+        if (select(maxfd + 1, &readable, NULL, NULL, any_ssl_pending ? &zero_tv : NULL) < 0)
         {
             if (errno == EINTR)
                 continue;
@@ -212,16 +241,31 @@ int net_run(int port)
                 ;
         }
         if (FD_ISSET(listenfd, &readable))
-            accept_one(listenfd);
+            accept_one(listenfd, ssl_ctx);
 
         for (int i = 0; i < MAX_CONNS; i++)
         {
             Conn *c = conns[i];
-            if (c == NULL || !FD_ISSET(c->fd, &readable))
+            if (c == NULL || (!FD_ISSET(c->fd, &readable) && !ssl_ready[i]))
                 continue;
-            ssize_t n = recv(c->fd, chunk, sizeof(chunk), 0);
-            if (n < 0 && errno == EINTR)
-                continue;
+
+            ssize_t n;
+            int would_block = 0;
+            if (c->ssl)
+            {
+                // Serialize SSL_read with worker SSL_write; socket is O_NONBLOCK so this never stalls.
+                pthread_mutex_lock(&c->send_mutex);
+                n = tls_read_nb(c->fd, c->ssl, chunk, sizeof(chunk), &would_block);
+                pthread_mutex_unlock(&c->send_mutex);
+                if (n < 0 && would_block)
+                    continue;
+            }
+            else
+            {
+                n = recv(c->fd, chunk, sizeof(chunk), 0);
+                if (n < 0 && errno == EINTR)
+                    continue;
+            }
             if (n <= 0)
             {
                 drop(i, n == 0 ? "peer closed" : "recv error");

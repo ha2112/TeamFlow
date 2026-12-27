@@ -10,17 +10,20 @@
 #include "net.h"
 #include "pool.h"
 #include "protocol.h"
+#include "tls.h"
 
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-d delay_ms]\n"
+            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-C cert.pem -K key.pem] [-d delay_ms]\n"
             "  -p  listen port (default %d)\n"
             "  -w  worker threads (default 8)\n"
             "  -q  job queue capacity (default 256)\n"
             "  -l  log file (default server.log)\n"
             "  -D  SQLite database file (default teamflow.db)\n"
             "  -s  schema file run at start (default schema.sql)\n"
+            "  -C  TLS certificate PEM file (enables TLS with -K)\n"
+            "  -K  TLS private key PEM file (enables TLS with -C)\n"
             "  -d  test hook: each worker sleeps delay_ms before a job (default 0)\n",
             prog, TF_DEFAULT_PORT);
 }
@@ -31,9 +34,11 @@ int main(int argc, char **argv)
     const char *log_path = "server.log";
     const char *db_path = "teamflow.db";
     const char *schema_path = "schema.sql";
+    const char *cert_path = NULL;
+    const char *key_path = NULL;
 
     int opt;
-    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:d:h")) != -1)
+    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:C:K:d:h")) != -1)
     {
         switch (opt)
         {
@@ -43,11 +48,14 @@ int main(int argc, char **argv)
         case 'l': log_path = optarg; break;
         case 'D': db_path = optarg; break;
         case 's': schema_path = optarg; break;
+        case 'C': cert_path = optarg; break;
+        case 'K': key_path = optarg; break;
         case 'd': delay_ms = atoi(optarg); break;
         default: usage(argv[0]); return opt == 'h' ? EXIT_SUCCESS : EXIT_FAILURE;
         }
     }
-    if (port <= 0 || port > 65535 || workers < 1 || queue < 1 || delay_ms < 0)
+    if (port <= 0 || port > 65535 || workers < 1 || queue < 1 || delay_ms < 0 ||
+        ((cert_path != NULL) != (key_path != NULL)))
     {
         usage(argv[0]);
         return EXIT_FAILURE;
@@ -57,6 +65,14 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN); // a vanished peer must not kill the server
 
+    SSL_CTX *ssl_ctx = NULL;
+    if (cert_path && key_path)
+    {
+        ssl_ctx = tls_server_ctx(cert_path, key_path);
+        if (ssl_ctx == NULL)
+            return EXIT_FAILURE;
+    }
+
     if (log_open(log_path) < 0)
     {
         perror(log_path);
@@ -64,12 +80,13 @@ int main(int argc, char **argv)
     }
     if (db_open(db_path, schema_path) < 0)
         return EXIT_FAILURE;
-    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s", workers, queue, delay_ms, db_path);
+    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s tls=%s",
+             workers, queue, delay_ms, db_path, ssl_ctx ? "on" : "off");
 
     if (pool_start(workers, queue, delay_ms, dispatch_job) < 0)
     {
         fprintf(stderr, "cannot start worker pool\n");
         return EXIT_FAILURE;
     }
-    return net_run(port) < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+    return net_run(port, ssl_ctx) < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }

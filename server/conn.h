@@ -8,10 +8,12 @@
 
 #include "cJSON.h"
 #include "frame.h"
+#include "tls.h"
 
 typedef struct Conn
 {
     int fd;
+    SSL *ssl;           // NULL for plaintext, non-NULL when TLS is enabled
     unsigned long id;   // conn#N in logs
     char label[64];     // ip:port
     atomic_int refs;    // I/O table + each queued/running job; fd closed at 0
@@ -22,7 +24,7 @@ typedef struct Conn
     FrameBuf rbuf;      // I/O thread only
 } Conn;
 
-Conn *conn_new(int fd, unsigned long id, const char *label);
+Conn *conn_new(int fd, SSL *ssl, unsigned long id, const char *label);
 void conn_ref(Conn *c);
 void conn_unref(Conn *c);
 
