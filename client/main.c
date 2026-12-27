@@ -11,13 +11,16 @@
 
 static void usage(const char *prog)
 {
-    fprintf(stderr, "Usage: %s [--tls] [--ca <cert.pem>] [--insecure] [host] [port]\n", prog);
+    fprintf(stderr,
+            "Usage: %s [--tls] [--ca <cert.pem>] [--insecure] [-i idle_sec] [-t timeout_sec] [host] [port]\n",
+            prog);
 }
 
 int main(int argc, char **argv)
 {
     const char *host = "127.0.0.1";
     int port = TF_DEFAULT_PORT;
+    int idle_sec = TF_PING_IDLE_SEC, timeout_sec = TF_PING_TIMEOUT_SEC;
     int use_tls = 0, insecure = 0, pos = 0;
     const char *ca_path = NULL;
 
@@ -32,6 +35,10 @@ int main(int argc, char **argv)
             use_tls = 1;
             ca_path = argv[++i];
         }
+        else if (strcmp(argv[i], "-i") == 0 && i + 1 < argc)
+            idle_sec = atoi(argv[++i]);
+        else if (strcmp(argv[i], "-t") == 0 && i + 1 < argc)
+            timeout_sec = atoi(argv[++i]);
         else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0)
         {
             usage(argv[0]);
@@ -52,7 +59,7 @@ int main(int argc, char **argv)
             return EXIT_FAILURE;
         }
     }
-    if (port <= 0 || port > 65535)
+    if (port <= 0 || port > 65535 || idle_sec < 1 || timeout_sec <= idle_sec)
     {
         usage(argv[0]);
         return EXIT_FAILURE;
@@ -69,7 +76,7 @@ int main(int argc, char **argv)
             return EXIT_FAILURE;
     }
 
-    if (client_conn_start(host, port, ssl_ctx) < 0)
+    if (client_conn_start(host, port, ssl_ctx, idle_sec, timeout_sec) < 0)
     {
         fprintf(stderr, "connect %s:%d%s failed\n", host, port, use_tls ? " (TLS)" : "");
         SSL_CTX_free(ssl_ctx);

@@ -1,4 +1,4 @@
-// Client RES/EVENT handler: dedup display, Gantt refresh, and file transfers.
+// Client RES/EVENT handler: dedup display, state tracking, Gantt refresh, file transfers.
 #ifndef TF_CLIENT_RENDER_H
 #define TF_CLIENT_RENDER_H
 

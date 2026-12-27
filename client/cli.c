@@ -1,4 +1,3 @@
-// Terminal CLI command parser and help printer.
 #include "cli.h"
 
 #include <stdio.h>
@@ -67,6 +66,19 @@ static long long parse_id(const char *s, const char *what)
     return v;
 }
 
+static int parse_nonneg(const char *s, const char *what, long long *out)
+{
+    char *end;
+    long long v = strtoll(s, &end, 10);
+    if (*s == '\0' || *end != '\0' || v < 0)
+    {
+        printf("%s must be a non-negative number\n", what);
+        return -1;
+    }
+    *out = v;
+    return 0;
+}
+
 static cJSON *with_id(const char *key, long long id)
 {
     cJSON *data = cJSON_CreateObject();
@@ -82,7 +94,7 @@ static void add_optional_text(cJSON *o, const char *key, const char *value)
         cJSON_AddStringToObject(o, key, value);
 }
 
-static int word_count(const char *line)
+static int word_limit(const char *line)
 {
     static const struct
     {
@@ -105,7 +117,7 @@ static int word_count(const char *line)
 void cli_run_line(char *line)
 {
     char *w[6];
-    int n = split_words(line, w, word_count(line));
+    int n = split_words(line, w, word_limit(line));
     if (n == 0)
         return;
     const char *cmd = w[0];
@@ -122,13 +134,21 @@ void cli_run_line(char *line)
         client_send(TF_REQ_PING, NULL);
     else if (strcmp(cmd, "help") == 0)
         cli_help();
-    else if (strcmp(cmd, "register") == 0 || strcmp(cmd, "login") == 0)
+    else if (strcmp(cmd, "register") == 0)
     {
-        NEED(3, "register|login <username> <password>");
+        NEED(3, "register <username> <password>");
         cJSON *data = cJSON_CreateObject();
         cJSON_AddStringToObject(data, "username", w[1]);
         cJSON_AddStringToObject(data, "password", w[2]);
-        client_send(strcmp(cmd, "login") == 0 ? TF_REQ_LOGIN : TF_REQ_REGISTER, data);
+        client_send(TF_REQ_REGISTER, data);
+    }
+    else if (strcmp(cmd, "login") == 0)
+    {
+        NEED(3, "login <username> <password>");
+        cJSON *data = cJSON_CreateObject();
+        cJSON_AddStringToObject(data, "username", w[1]);
+        cJSON_AddStringToObject(data, "password", w[2]);
+        client_send_opts(TF_REQ_LOGIN, data, (ReqOpts){.login_user = w[1], .login_pass = w[2]});
     }
     else if (strcmp(cmd, "logout") == 0)
         client_send(TF_REQ_LOGOUT, NULL);
@@ -203,7 +223,7 @@ void cli_run_line(char *line)
             }
             cJSON_AddNumberToObject(data, "assignee_id", (double)user);
         }
-        client_send_mutation(TF_REQ_CREATE_TASK, data, id);
+        client_send_mutation(TF_REQ_CREATE_TASK, data, 0);
     }
     else if (strcmp(cmd, "status") == 0 || strcmp(cmd, "edit") == 0)
     {
@@ -245,15 +265,14 @@ void cli_run_line(char *line)
         }
         client_send_mutation(TF_REQ_UPDATE_TASK, data, 0);
     }
-    else if (strcmp(cmd, "chat") == 0 || strcmp(cmd, "dm") == 0)
+    else if (strcmp(cmd, "chat") == 0)
     {
-        int is_dm = strcmp(cmd, "dm") == 0;
-        NEED(3, is_dm ? "dm <user_id> <text>" : "chat <project_id> <text>");
-        if ((id = parse_id(w[1], is_dm ? "user_id" : "project_id")) == 0)
+        NEED(3, "chat <project_id> <text>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
             return;
-        cJSON *data = with_id(is_dm ? "recipient_id" : "project_id", id);
+        cJSON *data = with_id("project_id", id);
         cJSON_AddStringToObject(data, "text", w[2]);
-        client_send_mutation(is_dm ? TF_REQ_SEND_DM : TF_REQ_SEND_CHAT, data, id);
+        client_send_mutation(TF_REQ_SEND_CHAT, data, id);
     }
     else if (strcmp(cmd, "history") == 0 || strcmp(cmd, "dmhistory") == 0)
     {
@@ -262,20 +281,26 @@ void cli_run_line(char *line)
         if ((id = parse_id(w[1], is_dm ? "user_id" : "project_id")) == 0)
             return;
         cJSON *data = with_id(is_dm ? "peer_id" : "project_id", id);
+        long long after = 0;
         if (n > 2)
         {
-            char *end;
-            long long after = strtoll(w[2], &end, 10);
-            if (*w[2] == '\0' || *end != '\0' || after < 0)
+            if (parse_nonneg(w[2], "after_message_id", &after) < 0)
             {
-                printf("after_message_id must be a non-negative number\n");
                 cJSON_Delete(data);
                 return;
             }
             cJSON_AddNumberToObject(data, "after_message_id", (double)after);
         }
-        client_send_opts(is_dm ? TF_REQ_GET_DM_HISTORY : TF_REQ_GET_CHAT_HISTORY,
-                         data, (ReqOpts){.ref_id = id});
+        client_send_opts(is_dm ? TF_REQ_GET_DM_HISTORY : TF_REQ_GET_CHAT_HISTORY, data, (ReqOpts){.ref_id = id});
+    }
+    else if (strcmp(cmd, "dm") == 0)
+    {
+        NEED(3, "dm <user_id> <text>");
+        if ((id = parse_id(w[1], "user_id")) == 0)
+            return;
+        cJSON *data = with_id("recipient_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        client_send_mutation(TF_REQ_SEND_DM, data, id);
     }
     else if (strcmp(cmd, "comment") == 0)
     {

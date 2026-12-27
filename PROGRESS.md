@@ -56,6 +56,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Modular client & shared server helpers refactor | ĐC | verified | Split monolithic `client/main.c` into `client/main.c`, `client/conn.[ch]`, `client/render.[ch]`, `client/cli.[ch]` alongside `gantt.[ch]` and `transfer.[ch]`; deduplicated shared helpers in `server/h_project.c`. |
 | Calls, WebRTC signaling & Janus SFU HTTP adapter | ĐC | verified | `server/h_call.c`, `server/sfu.[ch]`, `client/cli.c`: `CREATE_CALL`/`JOIN_CALL`/`LEAVE_CALL`/`END_CALL`/`GET_ACTIVE_CALL`/`RTC_DESCRIPTION`/`ICE_CANDIDATE`; >64 KiB SDP support; auto-detach on disconnect/logout; optional `-S <janus_url>` HTTP VideoRoom adapter with `SFU_UNAVAILABLE` rollback; `tests/test_m4_calls.sh` 20/20 PASS. |
 | TLS 1.2+ transport on main & file sockets (`common/tls`, `-C`/`-K`, `--tls`/`--ca`) | ĐC | verified | `common/tls.[ch]`, `server/conn.[ch]`, `server/net.[ch]`, `server/main.c`, `client/conn.[ch]`, `client/transfer.[ch]`, `client/main.c`: OpenSSL TLS 1.2+ with serialized non-blocking I/O and `SSL_pending()` handling; `tests/test_m4_tls.sh` 6/6 PASS (s_client, main + 1 MiB file socket over TLS, wire capture 0 plaintext, untrusted CA rejection, pipelined 5-frame record). |
+| Client reconnect, retry dedup, chat/DM/task catch-up & PING timeout | ĐC | verified | `client/conn.[ch]`, `client/render.c`, `client/cli.c`, `client/main.c`: exponential backoff reconnect, automatic re-`LOGIN`, queued mutation retry retaining `operation_id`, catch-up (`LIST_PROJECTS`, `LIST_INVITATIONS`, `GET_TASKS`, `GET_CHAT_HISTORY`/`GET_DM_HISTORY` with `after_message_id`), configurable `-i`/`-t` PING timeout; `tests/test_m4_reconnect.sh` 5/5 PASS. |
 
 ## Decision log
 
@@ -82,6 +83,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-27 — `dc/m4-reconnect`: implemented client auto-reconnect with exponential backoff, automatic re-LOGIN, queued mutation retry retaining `operation_id`, full state catch-up (tasks, chat & DM `after_message_id`), and `-i`/`-t` PING liveness timeout; `tests/test_m4_reconnect.sh` 5/5 PASS.
 - 2026-12-27 — `dc/m4-tls`: implemented OpenSSL TLS 1.2+ transport (`common/tls.[ch]`) across both main and file sockets (`-C`/`-K` with `SSL_pending()` before `select()`, client `--tls`/`--ca`/`--insecure`); `tests/test_m4_tls.sh` 6/6 PASS.
 - 2026-12-27 — `dc/m4-calls`: implemented call lifecycle, WebRTC SDP/ICE signaling (>64 KiB SDP support, auto-leave on disconnect/logout), optional Janus SFU HTTP adapter (`-S`), and CLI call commands; `tests/test_m4_calls.sh` 20/20 PASS.
 - 2026-12-27 — `dc/m4-client-refactor`: refactored monolithic `client/main.c` into single-responsibility modules (`conn`, `render`, `cli`, `main`) integrating all M3 features and deduplicated shared project/task helpers in `server/h_project.c`.
