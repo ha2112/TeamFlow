@@ -68,7 +68,6 @@ long long task_project_id(Req *r, long long task_id)
         req_error(r, TF_ERR_NOT_FOUND, "task %lld does not exist", task_id);
     return project_id;
 }
-
 void h_list_projects(Req *r)
 {
     if (req_begin(r))

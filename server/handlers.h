@@ -29,6 +29,10 @@ void h_set_task_status(Req *r);
 void h_get_tasks(Req *r);
 void h_get_task(Req *r);
 
+// h_chat.c (design slides 24, 25, 39)
+void h_send_chat(Req *r);
+void h_get_chat_history(Req *r);
+
 // h_comment.c (design slides 24, 25, 39)
 void h_add_comment(Req *r);
 void h_get_comments(Req *r);

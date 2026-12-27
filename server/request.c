@@ -160,6 +160,20 @@ int req_long(Req *r, const char *key, int required, long long *out)
     return 1;
 }
 
+int req_nonneg(Req *r, const char *key, int required, long long *out)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(r->data, key);
+    if (v == NULL || (!required && cJSON_IsNull(v)))
+        return required ? req_error(r, TF_ERR_INVALID_REQUEST, "%s is required", key) : 0;
+    if (!cJSON_IsNumber(v))
+        return req_error(r, TF_ERR_INVALID_REQUEST, "%s must be a non-negative integer", key);
+    double d = v->valuedouble;
+    if (d < 0 || d > (double)TF_ID_MAX || floor(d) != d)
+        return req_error(r, TF_ERR_INVALID_REQUEST, "%s must be a non-negative integer", key);
+    *out = (long long)d;
+    return 1;
+}
+
 int valid_date(const char *s)
 {
     int y, m, d;
