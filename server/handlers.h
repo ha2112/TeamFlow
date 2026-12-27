@@ -37,6 +37,10 @@ void h_get_chat_history(Req *r);
 void h_add_comment(Req *r);
 void h_get_comments(Req *r);
 
+// h_dm.c (1-to-1 direct messages)
+void h_send_dm(Req *r);
+void h_get_dm_history(Req *r);
+
 // Shared by handlers; caller holds the transaction.
 // 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
 int require_member(Req *r, long long project_id);

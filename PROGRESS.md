@@ -50,6 +50,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Client commands for M2 | ĐC (written by HA's agent) | verified | `tests/test_m2.sh` part 3 drives `client/client`: register, login, newproject with spaces, newtask with dates, status and edit using cached versions, UUID v4 operation_ids. |
 | M3 Group Chat: SEND_CHAT, GET_CHAT_HISTORY, CHAT_MESSAGE_CREATED | ĐC | verified | `tests/test_m3_chat.sh` (13/13 PASS): 3-member group broadcast, `after_message_id` history filtering, `operation_id` replay & IDEMPOTENCY_CONFLICT, non-member PERMISSION_DENIED with 0 EVENTs, CLI `chat`/`history` + display dedup. |
 | M3 Task Comments: ADD_COMMENT, GET_COMMENTS, COMMENT_ADDED | ĐC | verified | `tests/test_m3_comments.sh` (11/11 PASS): ADD_COMMENT + COMMENT_ADDED push, `operation_id` replay & IDEMPOTENCY_CONFLICT, missing task NOT_FOUND, non-member PERMISSION_DENIED with 0 EVENTs, CLI `comment`/`comments` + display dedup. |
+| M3 1-to-1 Direct Messages: SEND_DM, GET_DM_HISTORY, DM_RECEIVED | ĐC | verified | `tests/test_m3_dm.sh` (13/13 PASS) + `tests/test_schema.sh` (13/13 PASS): 2-way realtime DM, `after_message_id` filtering, `operation_id` replay & IDEMPOTENCY_CONFLICT, self-DM / missing user checks, strict privacy isolation (3rd member in same project gets 0 DMs and empty history), CLI `dm`/`dmhistory` + display dedup. |
 
 ## Decision log
 
@@ -76,6 +77,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 
 ## Session log (newest first)
 
+- 2026-12-27 — M3 1-to-1 DM on branch `dc/m3-dm`: `direct_messages` table (`schema.sql`), `SEND_DM` / `GET_DM_HISTORY` / `DM_RECEIVED` (`common/protocol.h`, `server/h_dm.c`), CLI `dm` / `dmhistory` + dedup (`client/main.c`), and `tests/test_m3_dm.sh` (13 checks) + `tests/test_schema.sh`. `make test` PASS on Linux.
 - 2026-12-27 — M3 task comments on branch `dc/m3-comments`: `ADD_COMMENT` / `GET_COMMENTS` (`server/h_comment.c`), CLI `comment` / `comments` + display dedup (`client/main.c`), and `tests/test_m3_comments.sh` (11 checks). `make test` PASS on Linux.
 - 2026-12-27 — M3 group chat on branch `dc/m3-group-chat`: `SEND_CHAT` / `GET_CHAT_HISTORY` (`server/h_chat.c`), CLI `chat` / `history` + display dedup (`client/main.c`), and `tests/test_m3_chat.sh` (13 checks including 3-member broadcast). `make test` PASS on Linux.
 - 2026-12-08 — First two-machine run: on campus Wi-Fi ĐC got "No route to host" and no ping (client isolation; server listening on `*:3000`, local `nc` to the LAN IP succeeded). On a phone hotspot ĐC connected. Demo plan: phone hotspot, single-laptop fallback (DEMO-SCRIPT.md).

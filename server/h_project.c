@@ -47,7 +47,6 @@ void push_to_project(Req *r, const char *type, long long project_id, cJSON *data
     req_push(r, type, data, members, n);
     free(members);
 }
-
 void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1])
 {
     out[0] = '\0';
@@ -68,6 +67,7 @@ long long task_project_id(Req *r, long long task_id)
         req_error(r, TF_ERR_NOT_FOUND, "task %lld does not exist", task_id);
     return project_id;
 }
+
 void h_list_projects(Req *r)
 {
     if (req_begin(r))
