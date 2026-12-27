@@ -2,7 +2,10 @@
 #ifndef TF_HANDLERS_H
 #define TF_HANDLERS_H
 
+#include "protocol.h"
 #include "request.h"
+
+#define COL_TEXT(st, i) ((const char *)sqlite3_column_text((st), (i)))
 
 // h_auth.c (design slide 21)
 void h_ping(Req *r);
@@ -26,10 +29,16 @@ void h_set_task_status(Req *r);
 void h_get_tasks(Req *r);
 void h_get_task(Req *r);
 
-// Shared by project and task handlers; caller holds the transaction.
+// h_dm.c (1-to-1 direct messages)
+void h_send_dm(Req *r);
+void h_get_dm_history(Req *r);
+
+// Shared by handlers; caller holds the transaction.
 // 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
 int require_member(Req *r, long long project_id);
 // Fills ids with the members of a project; returns count (or -1). Caller frees *ids.
 int project_member_ids(long long project_id, long long **ids);
+// Looks up a user's username into out (empty string if missing).
+void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1]);
 
 #endif

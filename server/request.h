@@ -52,8 +52,9 @@ int req_begin(Req *r);
 // Field readers. Each returns 0 if the optional field is absent, 1 if read, -1 after setting
 // INVALID_REQUEST. Lengths count characters, not bytes (design slide 20).
 int req_string(Req *r, const char *key, int min, int max, int required, const char **out);
-int req_long(Req *r, const char *key, int required, long long *out); // positive safe integer
-int req_date(Req *r, const char *key, const char **out);             // "YYYY-MM-DD"; JSON null -> NULL
+int req_long(Req *r, const char *key, int required, long long *out);   // positive safe integer
+int req_nonneg(Req *r, const char *key, int required, long long *out); // non-negative safe integer
+int req_date(Req *r, const char *key, const char **out);               // "YYYY-MM-DD"; JSON null -> NULL
 
 int valid_date(const char *s);
 int valid_uuid(const char *s);

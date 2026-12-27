@@ -1,11 +1,10 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "db.h"
 #include "handlers.h"
 #include "protocol.h"
-
-#define COL_TEXT(st, i) ((const char *)sqlite3_column_text((st), (i)))
 
 int require_member(Req *r, long long project_id)
 {
@@ -39,6 +38,15 @@ int project_member_ids(long long project_id, long long **ids)
     }
     sqlite3_finalize(st);
     return n;
+}
+
+void lookup_username(long long user_id, char out[4 * TF_USERNAME_MAX + 1])
+{
+    out[0] = '\0';
+    sqlite3_stmt *st = db_prepare("SELECT username FROM users WHERE id = ?", "i", user_id);
+    if (st && sqlite3_step(st) == SQLITE_ROW)
+        snprintf(out, 4 * TF_USERNAME_MAX + 1, "%s", COL_TEXT(st, 0));
+    sqlite3_finalize(st);
 }
 
 void h_list_projects(Req *r)
