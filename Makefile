@@ -10,8 +10,8 @@ SQLITE_LIBS := $(shell pkg-config --libs sqlite3)
 
 COMMON_OBJS := common/cJSON.o common/frame.o common/util.o
 SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
-               server/db.o server/session.o server/password.o server/request.o \
-               server/h_auth.o server/h_project.o server/h_task.o
+               server/db.o server/session.o server/password.o server/request.o server/sfu.o \
+               server/h_auth.o server/h_project.o server/h_task.o server/h_call.o
 CLIENT_OBJS := client/main.o
 
 .PHONY: all test clean

@@ -10,6 +10,7 @@
 #include "log.h"
 #include "protocol.h"
 #include "session.h"
+#include "util.h"
 
 // ---- Responses ------------------------------------------------------------
 
@@ -22,6 +23,12 @@ static void send_ok(Conn *c, double id, cJSON *data)
     cJSON_AddItemToObject(res, TF_F_DATA, data ? data : cJSON_CreateObject());
     conn_send_json(c, res);
     cJSON_Delete(res);
+}
+
+void req_send_ok_now(Req *r, cJSON *data)
+{
+    send_ok(r->c, r->id, data);
+    r->res_sent = 1;
 }
 
 static void send_error(Conn *c, double id, const char *code, const char *message)
@@ -127,6 +134,13 @@ static const struct
     {TF_REQ_SET_TASK_STATUS, h_set_task_status, NEED_LOGIN | NEED_OP},
     {TF_REQ_GET_TASKS, h_get_tasks, NEED_LOGIN},
     {TF_REQ_GET_TASK, h_get_task, NEED_LOGIN},
+    {TF_REQ_CREATE_CALL, h_create_call, NEED_LOGIN | NEED_OP},
+    {TF_REQ_JOIN_CALL, h_join_call, NEED_LOGIN},
+    {TF_REQ_LEAVE_CALL, h_leave_call, NEED_LOGIN},
+    {TF_REQ_END_CALL, h_end_call, NEED_LOGIN},
+    {TF_REQ_GET_ACTIVE_CALL, h_get_active_call, NEED_LOGIN},
+    {TF_REQ_RTC_DESCRIPTION, h_rtc_description, NEED_LOGIN},
+    {TF_REQ_ICE_CANDIDATE, h_ice_candidate, NEED_LOGIN},
 };
 
 // SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
@@ -143,8 +157,7 @@ static void payload_hash(const char *type, const cJSON *data, char out[65])
     EVP_DigestFinal_ex(ctx, digest, &n);
     EVP_MD_CTX_free(ctx);
     cJSON_free(text);
-    for (int i = 0; i < 32; i++)
-        snprintf(out + 2 * i, 3, "%02x", digest[i]);
+    tf_bytes_to_hex(digest, 32, out);
 }
 
 // Validates access and operation_id, runs the handler, then: commit -> RES -> EVENTs.
@@ -189,11 +202,17 @@ static void run_request(Conn *c, double id, const char *type, const cJSON *data)
     req_end(&r); // commit or rollback, release the db lock
 
     if (r.err_code)
-        send_error(c, id, r.err_code, r.err_msg);
+    {
+        if (!r.res_sent)
+            send_error(c, id, r.err_code, r.err_msg);
+    }
     else
     {
-        send_ok(c, id, r.res);
-        r.res = NULL; // now owned by the sent RES
+        if (!r.res_sent)
+        {
+            send_ok(c, id, r.res);
+            r.res = NULL; // now owned by the sent RES
+        }
         // A replayed result already notified everyone the first time.
         for (int i = 0; i < r.npush && !r.replayed; i++)
             session_push(r.push[i].users, r.push[i].n, r.push[i].event, c);

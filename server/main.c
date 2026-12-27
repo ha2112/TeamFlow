@@ -10,17 +10,19 @@
 #include "net.h"
 #include "pool.h"
 #include "protocol.h"
+#include "sfu.h"
 
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-d delay_ms]\n"
+            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-S sfu_url] [-d delay_ms]\n"
             "  -p  listen port (default %d)\n"
             "  -w  worker threads (default 8)\n"
             "  -q  job queue capacity (default 256)\n"
             "  -l  log file (default server.log)\n"
             "  -D  SQLite database file (default teamflow.db)\n"
             "  -s  schema file run at start (default schema.sql)\n"
+            "  -S  optional Janus SFU HTTP URL (e.g. http://127.0.0.1:8088/janus)\n"
             "  -d  test hook: each worker sleeps delay_ms before a job (default 0)\n",
             prog, TF_DEFAULT_PORT);
 }
@@ -31,9 +33,10 @@ int main(int argc, char **argv)
     const char *log_path = "server.log";
     const char *db_path = "teamflow.db";
     const char *schema_path = "schema.sql";
+    const char *sfu_url = NULL;
 
     int opt;
-    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:d:h")) != -1)
+    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:S:d:h")) != -1)
     {
         switch (opt)
         {
@@ -43,6 +46,7 @@ int main(int argc, char **argv)
         case 'l': log_path = optarg; break;
         case 'D': db_path = optarg; break;
         case 's': schema_path = optarg; break;
+        case 'S': sfu_url = optarg; break;
         case 'd': delay_ms = atoi(optarg); break;
         default: usage(argv[0]); return opt == 'h' ? EXIT_SUCCESS : EXIT_FAILURE;
         }
@@ -64,7 +68,10 @@ int main(int argc, char **argv)
     }
     if (db_open(db_path, schema_path) < 0)
         return EXIT_FAILURE;
-    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s", workers, queue, delay_ms, db_path);
+    if (sfu_init(sfu_url) < 0)
+        return EXIT_FAILURE;
+    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s sfu=%s",
+             workers, queue, delay_ms, db_path, sfu_url ? sfu_url : "relay");
 
     if (pool_start(workers, queue, delay_ms, dispatch_job) < 0)
     {
