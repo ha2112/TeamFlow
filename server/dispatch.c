@@ -129,6 +129,8 @@ static const struct
     {TF_REQ_GET_TASK, h_get_task, NEED_LOGIN},
     {TF_REQ_SEND_CHAT, h_send_chat, NEED_LOGIN | NEED_OP},
     {TF_REQ_GET_CHAT_HISTORY, h_get_chat_history, NEED_LOGIN},
+    {TF_REQ_ADD_COMMENT, h_add_comment, NEED_LOGIN | NEED_OP},
+    {TF_REQ_GET_COMMENTS, h_get_comments, NEED_LOGIN},
 };
 
 // SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
