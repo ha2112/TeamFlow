@@ -1,9 +1,9 @@
 #!/bin/sh
 # End-to-end tests for M4 client reconnect:
 # - automatic reconnect with exponential backoff after server kill + restart
-# - automatic re-LOGIN + reconnect resync (LIST_PROJECTS, LIST_INVITATIONS, GET_TASKS)
+# - automatic re-LOGIN + reconnect resync (projects, invitations, tasks, chat after_message_id)
 # - queued mutation retry retaining original operation_id (no duplicate in DB)
-# - missed task state catch-up on reconnect
+# - missed chat & task state catch-up on reconnect
 # - PING idle + liveness timeout reconnect on silent server (-i 1 -t 3)
 set -u
 
@@ -31,7 +31,7 @@ pass() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 check() { d=$1; shift; if "$@"; then pass "$d"; else bad "$d"; fi; }
 
-"$ROOT/server/server" -p "$P_REC" -D "$W/rec.db" -l "$W/rec.log" > "$W/rec1.out" 2>&1 &
+"$ROOT/server/server" -p "$P_REC" -D "$W/rec.db" -l "$W/rec.log" -f "$W/rec_storage" > "$W/rec1.out" 2>&1 &
 REC1_PID=$!
 PIDS="$PIDS $REC1_PID"
 sleep 0.4
@@ -62,6 +62,8 @@ exec 3>"$W/alice_fifo"
 printf 'login alice alicepass1\n' >&3
 sleep 0.3
 printf 'tasks 1\n' >&3
+sleep 0.2
+printf 'chat 1 Before server crash\n' >&3
 sleep 0.3
 
 # Kill the server mid-session!
@@ -70,23 +72,24 @@ wait "$REC1_PID" 2>/dev/null
 sleep 0.3
 
 # Alice sends a mutation while disconnected -> client queues it with its operation_id for retry!
-printf 'newtask 1 - - - Retried after reconnect\n' >&3
+printf 'chat 1 Retried after reconnect\n' >&3
 sleep 0.2
 
 # Restart the server on the same port and DB
-"$ROOT/server/server" -p "$P_REC" -D "$W/rec.db" -l "$W/rec2.log" > "$W/rec2.out" 2>&1 &
+"$ROOT/server/server" -p "$P_REC" -D "$W/rec.db" -l "$W/rec2.log" -f "$W/rec_storage" > "$W/rec2.out" 2>&1 &
 REC2_PID=$!
 PIDS="$PIDS $REC2_PID"
 sleep 0.3
 
-# Bob updates task 1 while/right after server restarts
+# Bob sends a new message and updates task 1 while/right after server restarts
 cat > "$W/rec_bob_offline.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
-{"kind":"REQ","id":2,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"c0000000-0000-4000-8000-000000000006"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Bob message during outage","operation_id":"c0000000-0000-4000-8000-000000000005"}}
+{"kind":"REQ","id":3,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"c0000000-0000-4000-8000-000000000006"}}
 EOF
 "$ROOT/tools/rawclient" -p "$P_REC" -t 300 < "$W/rec_bob_offline.in" > "$W/rec_bob_offline.out" 2>&1
 
-# Wait for alice to reconnect, re-login, retry her queued task creation, and catch up!
+# Wait for alice to reconnect, re-login, retry her queued chat, and catch up!
 sleep 2.2
 printf 'quit\n' >&3
 exec 3>&-
@@ -97,9 +100,10 @@ check "client re-LOGINs and runs reconnect resync" sh -c "
     [ \"\$(grep -cF 'LOGIN #' '$W/cli_rec.out')\" -ge 2 ] &&
     grep -qF 'RECONNECT RESYNC sent' '$W/cli_rec.out'"
 check "retried mutation saved exactly once (no duplicate)" sh -c "
-    [ \"\$(sqlite3 '$W/rec.db' \"SELECT COUNT(*) FROM tasks WHERE title='Retried after reconnect'\")\" -eq 1 ]"
-check "reconnect catch-up refreshes missed task status" sh -c "
-    grep -qF 'GET_TASKS #' '$W/cli_rec.out' &&
+    [ \"\$(sqlite3 '$W/rec.db' \"SELECT COUNT(*) FROM chat_messages WHERE text='Retried after reconnect'\")\" -eq 1 ]"
+check "reconnect catch-up uses after_message_id and receives missed chat and task state" sh -c "
+    grep -qF '\"after_message_id\":1' '$W/cli_rec.out' &&
+    grep -qF 'Bob message during outage' '$W/cli_rec.out' &&
     grep -qF '\"status\":\"IN_PROGRESS\"' '$W/cli_rec.out'"
 
 # Liveness timeout test: silent server never replies -> client PINGs at 1 s, reconnects at 3 s

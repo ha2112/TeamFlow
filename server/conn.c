@@ -7,18 +7,21 @@
 #include "log.h"
 #include "net.h"
 
-Conn *conn_new(int fd, unsigned long id, const char *label)
+Conn *conn_new(int fd, SSL *ssl, unsigned long id, const char *label)
 {
     Conn *c = calloc(1, sizeof(*c));
     if (c == NULL)
         return NULL;
     c->fd = fd;
+    c->ssl = ssl;
     c->id = id;
     snprintf(c->label, sizeof(c->label), "%s", label);
     atomic_init(&c->refs, 1); // the I/O thread's table entry
     atomic_init(&c->busy, 0);
     atomic_init(&c->closing, 0);
     atomic_init(&c->user_id, 0);
+    atomic_init(&c->role, CONN_MAIN);
+    atomic_init(&c->transfer_id, 0);
     pthread_mutex_init(&c->send_mutex, NULL);
     frame_buf_init(&c->rbuf);
     return c;
@@ -35,6 +38,8 @@ void conn_unref(Conn *c)
         return;
     // Last holder: nobody can send on this fd any more, so it is safe to close.
     log_line("conn#%lu freed", c->id);
+    tls_close(c->ssl);
+    c->ssl = NULL;
     close(c->fd);
     frame_buf_free(&c->rbuf);
     pthread_mutex_destroy(&c->send_mutex);
@@ -53,7 +58,7 @@ int conn_send(Conn *c, const char *body, size_t len)
         return -1;
     pthread_mutex_lock(&c->send_mutex);
     log_frame("SEND", c->id, body, len);
-    int result = frame_send(c->fd, body, len);
+    int result = tls_send_frame(c->fd, c->ssl, body, len);
     pthread_mutex_unlock(&c->send_mutex);
     if (result < 0)
     {
