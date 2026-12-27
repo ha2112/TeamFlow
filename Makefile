@@ -12,7 +12,7 @@ COMMON_OBJS := common/cJSON.o common/frame.o common/util.o
 SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log.o server/dispatch.o \
                server/db.o server/session.o server/password.o server/request.o \
                server/h_auth.o server/h_project.o server/h_task.o server/h_chat.o server/h_comment.o server/h_dm.o server/h_file.o
-CLIENT_OBJS := client/main.o client/gantt.o client/transfer.o
+CLIENT_OBJS := client/main.o client/conn.o client/render.o client/cli.o client/gantt.o client/transfer.o
 
 .PHONY: all test clean
 
