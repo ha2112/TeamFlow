@@ -56,6 +56,16 @@ void h_download_file(Req *r);
 void h_bind_download(Req *r);
 void h_read_file(Req *r);
 
+// h_call.c (design slides 28, 29, 32, 42, 43)
+void call_on_conn_leave(Conn *c);
+void h_create_call(Req *r);
+void h_join_call(Req *r);
+void h_leave_call(Req *r);
+void h_end_call(Req *r);
+void h_get_active_call(Req *r);
+void h_rtc_description(Req *r);
+void h_ice_candidate(Req *r);
+
 // Shared by handlers; caller holds the transaction.
 // 0 = r's user is a member; -1 = error set (NOT_FOUND / PERMISSION_DENIED).
 int require_member(Req *r, long long project_id);

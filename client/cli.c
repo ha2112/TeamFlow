@@ -27,6 +27,10 @@ void cli_help(void)
            "  dm <user_id> <text>                dmhistory <user_id> [after_message_id]\n"
            "  comment <task_id> <text>           comments <task_id>\n"
            "  upload <task_id> <local_path>      download <file_id> <save_path>   tstatus <upload_id>\n"
+           "  call <project_id>                  join <call_id>                  leave <call_id>\n"
+           "  endcall <call_id>                  activecall <project_id>\n"
+           "  sdp <call_id> <pc_id> <neg_id> <offer|answer> <sdp>\n"
+           "  ice <call_id> <pc_id> <neg_id> <candidate|null>\n"
            "  ping   help   quit\n");
 }
 
@@ -87,7 +91,7 @@ static int word_count(const char *line)
     } counts[] = {
         {"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6},
         {"edit", 4}, {"chat", 3}, {"dm", 3}, {"comment", 3},
-        {"upload", 3}, {"download", 3},
+        {"upload", 3}, {"download", 3}, {"sdp", 6}, {"ice", 5},
     };
     while (*line == ' ')
         line++;
@@ -340,6 +344,62 @@ void cli_run_line(char *line)
         if ((id = parse_id(w[1], "upload_id")) == 0)
             return;
         client_send(TF_REQ_GET_TRANSFER_STATUS, with_id("upload_id", id));
+    }
+    else if (strcmp(cmd, "call") == 0)
+    {
+        NEED(2, "call <project_id>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        client_send_mutation(TF_REQ_CREATE_CALL, with_id("project_id", id), 0);
+    }
+    else if (strcmp(cmd, "join") == 0 || strcmp(cmd, "leave") == 0 || strcmp(cmd, "endcall") == 0)
+    {
+        NEED(2, "join|leave|endcall <call_id>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        const char *type = strcmp(cmd, "join") == 0    ? TF_REQ_JOIN_CALL
+                           : strcmp(cmd, "leave") == 0 ? TF_REQ_LEAVE_CALL
+                                                       : TF_REQ_END_CALL;
+        client_send(type, with_id("call_id", id));
+    }
+    else if (strcmp(cmd, "activecall") == 0)
+    {
+        NEED(2, "activecall <project_id>");
+        if ((id = parse_id(w[1], "project_id")) == 0)
+            return;
+        client_send(TF_REQ_GET_ACTIVE_CALL, with_id("project_id", id));
+    }
+    else if (strcmp(cmd, "sdp") == 0)
+    {
+        NEED(6, "sdp <call_id> <pc_id> <neg_id> <offer|answer> <sdp>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        cJSON *data = with_id("call_id", id);
+        cJSON_AddStringToObject(data, "pc_id", w[2]);
+        cJSON_AddStringToObject(data, "negotiation_id", w[3]);
+        cJSON *desc = cJSON_AddObjectToObject(data, "description");
+        cJSON_AddStringToObject(desc, "type", w[4]);
+        cJSON_AddStringToObject(desc, "sdp", w[5]);
+        client_send(TF_REQ_RTC_DESCRIPTION, data);
+    }
+    else if (strcmp(cmd, "ice") == 0)
+    {
+        NEED(5, "ice <call_id> <pc_id> <neg_id> <candidate|null>");
+        if ((id = parse_id(w[1], "call_id")) == 0)
+            return;
+        cJSON *data = with_id("call_id", id);
+        cJSON_AddStringToObject(data, "pc_id", w[2]);
+        cJSON_AddStringToObject(data, "negotiation_id", w[3]);
+        if (strcmp(w[4], "null") == 0)
+            cJSON_AddNullToObject(data, "candidate");
+        else
+        {
+            cJSON *cand = cJSON_AddObjectToObject(data, "candidate");
+            cJSON_AddStringToObject(cand, "candidate", w[4]);
+            cJSON_AddStringToObject(cand, "sdpMid", "0");
+            cJSON_AddNumberToObject(cand, "sdpMLineIndex", 0);
+        }
+        client_send(TF_REQ_ICE_CANDIDATE, data);
     }
     else
         printf("Unknown command '%s' (type help)\n", cmd);

@@ -11,11 +11,12 @@
 #include "net.h"
 #include "pool.h"
 #include "protocol.h"
+#include "sfu.h"
 
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-f storage] [-T ttl_sec] [-d delay_ms]\n"
+            "Usage: %s [-p port] [-w workers] [-q queue] [-l logfile] [-D database] [-s schema] [-f storage] [-T ttl_sec] [-S sfu_url] [-d delay_ms]\n"
             "  -p  listen port (default %d)\n"
             "  -w  worker threads (default 8)\n"
             "  -q  job queue capacity (default 256)\n"
@@ -24,6 +25,7 @@ static void usage(const char *prog)
             "  -s  schema file run at start (default schema.sql)\n"
             "  -f  uploaded-file storage directory (default storage)\n"
             "  -T  transfer token TTL in seconds (default %d)\n"
+            "  -S  optional Janus SFU HTTP URL (e.g. http://127.0.0.1:8088/janus)\n"
             "  -d  test hook: each worker sleeps delay_ms before a job (default 0)\n",
             prog, TF_DEFAULT_PORT, TF_TRANSFER_TOKEN_TTL_SEC);
 }
@@ -36,9 +38,10 @@ int main(int argc, char **argv)
     const char *db_path = "teamflow.db";
     const char *schema_path = "schema.sql";
     const char *storage_dir = "storage";
+    const char *sfu_url = NULL;
 
     int opt;
-    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:f:T:d:h")) != -1)
+    while ((opt = getopt(argc, argv, "p:w:q:l:D:s:f:T:S:d:h")) != -1)
     {
         switch (opt)
         {
@@ -50,6 +53,7 @@ int main(int argc, char **argv)
         case 's': schema_path = optarg; break;
         case 'f': storage_dir = optarg; break;
         case 'T': token_ttl = atol(optarg); break;
+        case 'S': sfu_url = optarg; break;
         case 'd': delay_ms = atoi(optarg); break;
         default: usage(argv[0]); return opt == 'h' ? EXIT_SUCCESS : EXIT_FAILURE;
         }
@@ -73,8 +77,10 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     if (file_init(storage_dir, token_ttl) < 0)
         return EXIT_FAILURE;
-    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s storage=%s ttl=%ld",
-             workers, queue, delay_ms, db_path, storage_dir, token_ttl);
+    if (sfu_init(sfu_url) < 0)
+        return EXIT_FAILURE;
+    log_line("server start: workers=%d queue=%d delay_ms=%d db=%s storage=%s ttl=%ld sfu=%s",
+             workers, queue, delay_ms, db_path, storage_dir, token_ttl, sfu_url ? sfu_url : "relay");
 
     if (pool_start(workers, queue, delay_ms, dispatch_job) < 0)
     {

@@ -153,6 +153,13 @@ static const struct
     {TF_REQ_DOWNLOAD_FILE, h_download_file, NEED_LOGIN},
     {TF_REQ_BIND_DOWNLOAD, h_bind_download, FILE_BIND},
     {TF_REQ_READ_FILE, h_read_file, FILE_DOWNLOAD},
+    {TF_REQ_CREATE_CALL, h_create_call, NEED_LOGIN | NEED_OP},
+    {TF_REQ_JOIN_CALL, h_join_call, NEED_LOGIN},
+    {TF_REQ_LEAVE_CALL, h_leave_call, NEED_LOGIN},
+    {TF_REQ_END_CALL, h_end_call, NEED_LOGIN},
+    {TF_REQ_GET_ACTIVE_CALL, h_get_active_call, NEED_LOGIN},
+    {TF_REQ_RTC_DESCRIPTION, h_rtc_description, NEED_LOGIN},
+    {TF_REQ_ICE_CANDIDATE, h_ice_candidate, NEED_LOGIN},
 };
 
 // SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
