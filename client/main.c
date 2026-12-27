@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -16,11 +17,13 @@
 #include "cJSON.h"
 #include "frame.h"
 #include "protocol.h"
+#include "tls.h"
 
 #define MAX_PENDING 64
 
 static int server_fd;
-static pthread_mutex_t send_mutex = PTHREAD_MUTEX_INITIALIZER; // main + ping thread both send
+static SSL *server_ssl;
+static pthread_mutex_t send_mutex = PTHREAD_MUTEX_INITIALIZER; // serializes TLS/socket access
 static atomic_long last_send; // time() of the last frame sent
 static atomic_long last_recv; // time() of the last frame received
 static atomic_int quitting;   // set on quit, so our own close is not reported
@@ -84,7 +87,7 @@ static long long send_request(const char *type, cJSON *data)
     cJSON_Delete(req);
 
     pthread_mutex_lock(&send_mutex);
-    int result = frame_send(server_fd, text, strlen(text)); // prints [SEND] first
+    int result = tls_send_frame(server_fd, server_ssl, text, strlen(text)); // prints [SEND] first
     pthread_mutex_unlock(&send_mutex);
     cJSON_free(text);
     atomic_store(&last_send, (long)time(NULL));
@@ -208,9 +211,37 @@ static void *receive_thread(void *unused)
     char chunk[65536];
     for (;;)
     {
-        ssize_t n = recv(server_fd, chunk, sizeof(chunk), 0);
-        if (n < 0 && errno == EINTR)
-            continue;
+        if (atomic_load(&quitting))
+            return NULL;
+
+        ssize_t n;
+        if (server_ssl)
+        {
+            pthread_mutex_lock(&send_mutex);
+            int pend = tls_pending(server_ssl);
+            pthread_mutex_unlock(&send_mutex);
+            if (pend <= 0)
+            {
+                struct pollfd pfd = {.fd = server_fd, .events = POLLIN};
+                int pr = poll(&pfd, 1, 200);
+                if (pr < 0 && errno == EINTR)
+                    continue;
+                if (pr == 0)
+                    continue;
+            }
+            int would_block = 0;
+            pthread_mutex_lock(&send_mutex);
+            n = tls_read_nb(server_fd, server_ssl, chunk, sizeof(chunk), &would_block);
+            pthread_mutex_unlock(&send_mutex);
+            if (n < 0 && would_block)
+                continue;
+        }
+        else
+        {
+            n = recv(server_fd, chunk, sizeof(chunk), 0);
+            if (n < 0 && errno == EINTR)
+                continue;
+        }
         if (n <= 0)
         {
             if (atomic_load(&quitting))
@@ -514,28 +545,91 @@ static void run_command(char *line)
 #undef NEED
 }
 
+static void usage(const char *prog)
+{
+    fprintf(stderr, "Usage: %s [--tls] [--ca <cert.pem>] [--insecure] [server IPv4] [port]\n", prog);
+}
+
 int main(int argc, char **argv)
 {
-    const char *host = argc > 1 ? argv[1] : "127.0.0.1";
-    int port = argc > 2 ? atoi(argv[2]) : TF_DEFAULT_PORT;
+    const char *host = "127.0.0.1";
+    int port = TF_DEFAULT_PORT;
+    int use_tls = 0, insecure = 0, pos = 0;
+    const char *ca_path = NULL;
+
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--tls") == 0)
+            use_tls = 1;
+        else if (strcmp(argv[i], "--insecure") == 0)
+            use_tls = insecure = 1;
+        else if (strcmp(argv[i], "--ca") == 0 && i + 1 < argc)
+        {
+            use_tls = 1;
+            ca_path = argv[++i];
+        }
+        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0)
+        {
+            usage(argv[0]);
+            return EXIT_SUCCESS;
+        }
+        else if (argv[i][0] == '-')
+        {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        else if (pos == 0)
+            host = argv[i], pos++;
+        else if (pos == 1)
+            port = atoi(argv[i]), pos++;
+        else
+        {
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN);
+
+    SSL_CTX *ssl_ctx = NULL;
+    if (use_tls)
+    {
+        ssl_ctx = tls_client_ctx(ca_path, insecure);
+        if (ssl_ctx == NULL)
+            return EXIT_FAILURE;
+    }
+
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in server = {0};
     server.sin_family = AF_INET;
     server.sin_port = htons((unsigned short)port);
-    if (inet_pton(AF_INET, host, &server.sin_addr) != 1)
+    if (port <= 0 || port > 65535 || inet_pton(AF_INET, host, &server.sin_addr) != 1)
     {
-        fprintf(stderr, "Usage: %s [server IPv4] [port]\n", argv[0]);
+        usage(argv[0]);
+        SSL_CTX_free(ssl_ctx);
+        close(server_fd);
         return EXIT_FAILURE;
     }
     if (connect(server_fd, (struct sockaddr *)&server, sizeof(server)) < 0)
     {
         perror("connect");
+        SSL_CTX_free(ssl_ctx);
+        close(server_fd);
         return EXIT_FAILURE;
     }
-    printf("Connected to %s:%d\n", host, port);
+    if (ssl_ctx)
+    {
+        server_ssl = tls_connect(ssl_ctx, server_fd, host);
+        if (server_ssl == NULL)
+        {
+            fprintf(stderr, "TLS handshake/verification failed for %s:%d\n", host, port);
+            SSL_CTX_free(ssl_ctx);
+            close(server_fd);
+            return EXIT_FAILURE;
+        }
+    }
+    printf("Connected to %s:%d%s\n", host, port, use_tls ? " (TLS)" : "");
     atomic_store(&last_send, (long)time(NULL));
     atomic_store(&last_recv, (long)time(NULL));
     help();
@@ -559,6 +653,8 @@ int main(int argc, char **argv)
     atomic_store(&quitting, 1);
     shutdown(server_fd, SHUT_RDWR);
     pthread_join(receiver, NULL);
+    tls_close(server_ssl);
+    SSL_CTX_free(ssl_ctx);
     close(server_fd);
     return EXIT_SUCCESS;
 }
