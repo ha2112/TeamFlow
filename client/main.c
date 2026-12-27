@@ -151,6 +151,32 @@ static void cache_versions(const cJSON *data)
         cache_versions(t);
 }
 
+// ---- Comment display dedup (design slide 25) --------------------------------
+#define MAX_SEEN_IDS 1024
+static long long seen_comments[MAX_SEEN_IDS];
+static int seen_count, seen_next;
+static pthread_mutex_t seen_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int seen_mark(long long id)
+{
+    if (id <= 0)
+        return 1;
+    int is_new = 1;
+    pthread_mutex_lock(&seen_mutex);
+    for (int i = 0; i < seen_count; i++)
+        if (seen_comments[i] == id)
+            is_new = 0;
+    if (is_new)
+    {
+        seen_comments[seen_next] = id;
+        seen_next = (seen_next + 1) % MAX_SEEN_IDS;
+        if (seen_count < MAX_SEEN_IDS)
+            seen_count++;
+    }
+    pthread_mutex_unlock(&seen_mutex);
+    return is_new;
+}
+
 // One readable line after the raw [RECV] print.
 static void show(const char *body, uint32_t len)
 {
@@ -175,6 +201,16 @@ static void show(const char *body, uint32_t len)
         {
             const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
             cache_versions(d);
+            if (strcmp(type, TF_REQ_GET_COMMENTS) == 0)
+            {
+                const cJSON *c;
+                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "comments"))
+                {
+                    const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
+                    if (cJSON_IsNumber(cid))
+                        seen_mark((long long)cid->valuedouble);
+                }
+            }
             char *data = cJSON_PrintUnformatted(d);
             printf("   %s #%lld OK %s\n", type, rid, data ? data : "");
             cJSON_free(data);
@@ -192,10 +228,22 @@ static void show(const char *body, uint32_t len)
     {
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, TF_F_TYPE);
         const cJSON *d = cJSON_GetObjectItemCaseSensitive(msg, TF_F_DATA);
+        const char *ev_type = cJSON_IsString(type) ? type->valuestring : "?";
         cache_versions(d);
-        char *data = cJSON_PrintUnformatted(d);
-        printf("   EVENT %s %s\n", cJSON_IsString(type) ? type->valuestring : "?", data ? data : "");
-        cJSON_free(data);
+        int dup = 0;
+        if (strcmp(ev_type, TF_EV_COMMENT_ADDED) == 0)
+        {
+            const cJSON *c = cJSON_GetObjectItemCaseSensitive(d, "comment");
+            const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "comment_id");
+            if (cJSON_IsNumber(cid) && !seen_mark((long long)cid->valuedouble))
+                dup = 1;
+        }
+        if (!dup)
+        {
+            char *data = cJSON_PrintUnformatted(d);
+            printf("   EVENT %s %s\n", ev_type, data ? data : "");
+            cJSON_free(data);
+        }
     }
     cJSON_Delete(msg);
 }
@@ -268,6 +316,7 @@ static void help(void)
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
            "  status <task_id> <NOT_STARTED|IN_PROGRESS|COMPLETED> [expected_version]\n"
            "  edit <task_id> <title|description|assignee|start|due> <value|->\n"
+           "  comment <task_id> <text>           comments <task_id>\n"
            "  ping   help   quit\n");
 }
 
@@ -356,7 +405,7 @@ static int word_count(const char *line)
     {
         const char *cmd;
         int words;
-    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}};
+    } counts[] = {{"register", 3}, {"login", 3}, {"newproject", 2}, {"newtask", 6}, {"edit", 4}, {"comment", 3}};
     while (*line == ' ')
         line++;
     size_t len = strcspn(line, " ");
@@ -508,6 +557,22 @@ static void run_command(char *line)
             return;
         }
         send_mutation(TF_REQ_UPDATE_TASK, data);
+    }
+    else if (strcmp(cmd, "comment") == 0)
+    {
+        NEED(3, "comment <task_id> <text>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        cJSON *data = with_id("task_id", id);
+        cJSON_AddStringToObject(data, "text", w[2]);
+        send_mutation(TF_REQ_ADD_COMMENT, data);
+    }
+    else if (strcmp(cmd, "comments") == 0)
+    {
+        NEED(2, "comments <task_id>");
+        if ((id = parse_id(w[1], "task_id")) == 0)
+            return;
+        send_request(TF_REQ_GET_COMMENTS, with_id("task_id", id));
     }
     else
         printf("Unknown command '%s' (type help)\n", cmd);
