@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TeamFlow WebRTC Call Client</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="wsDot"></span>
+      <strong>TeamFlow</strong>
+      <span class="subtitle">WebRTC Browser Bridge</span>
+    </div>
+    <div class="status-pills">
+      <span class="pill" id="wsStatus">Connecting...</span>
+      <span class="pill" id="userBadge">Guest</span>
+      <span class="pill hidden" id="callBadge">No active call</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel controls-panel">
+      <div class="card">
+        <h2>1. Account</h2>
+        <div class="row">
+          <input id="username" type="text" placeholder="username (e.g. alice)" autocomplete="username">
+          <input id="password" type="password" placeholder="password (min 8 chars)" autocomplete="current-password">
+        </div>
+        <div class="row actions">
+          <button id="btnLogin" class="primary">Login</button>
+          <button id="btnRegister">Register</button>
+          <button id="btnLogout" class="danger hidden">Logout</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Project &amp; Call</h2>
+        <div class="row">
+          <select id="projectSelect" disabled>
+            <option value="">Log in to load projects</option>
+          </select>
+          <button id="btnRefreshProjects" disabled>Refresh</button>
+        </div>
+        <div class="row">
+          <label class="inline-label">
+            Media source:
+            <select id="mediaSource">
+              <option value="webcam">Real Webcam &amp; Mic</option>
+              <option value="synthetic">Synthetic Test Camera (no webcam needed)</option>
+            </select>
+          </label>
+        </div>
+        <div class="call-info" id="activeCallInfo">Select a project to check for an active call.</div>
+        <div class="row actions">
+          <button id="btnStartCall" class="primary" disabled>Start Call</button>
+          <button id="btnJoinCall" class="success" disabled>Join Active Call</button>
+          <button id="btnLeaveCall" class="warn" disabled>Leave</button>
+          <button id="btnEndCall" class="danger" disabled>End Call (Owner)</button>
+        </div>
+        <div class="row actions">
+          <button id="btnMute" disabled>Mute Mic</button>
+          <button id="btnCam" disabled>Camera Off</button>
+        </div>
+      </div>
+
+      <div class="card log-card">
+        <div class="card-head">
+          <h2>3. TeamFlow Wire Protocol Log</h2>
+          <button id="btnClearLog" class="small">Clear</button>
+        </div>
+        <pre id="protoLog" class="proto-log"></pre>
+      </div>
+    </section>
+
+    <section class="panel stage-panel">
+      <div class="stage-head">
+        <h2>Video Stage</h2>
+        <span class="hint" id="stageHint">Start or join a call to exchange WebRTC video via TeamFlow signaling.</span>
+      </div>
+      <div id="videoGrid" class="video-grid">
+        <div class="video-tile" id="localTile">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div class="tile-label">
+            <span id="localLabel">Local preview (not in call)</span>
+            <span class="ice-badge" id="localMode">IDLE</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
