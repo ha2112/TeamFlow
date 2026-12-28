@@ -1,0 +1,180 @@
+% =============================================================================
+\chapter{Protocol Specification: Tasks, 5-Stage Workflow, and Sprints (REQ \#12--\#17)}
+\label{ch:req-tasks}
+% =============================================================================
+
+All task and sprint handlers live in \code{server/h\_task.c}. Every task carries a monotonically
+increasing \code{version} integer (starting at \code{1}) used for optimistic concurrency control
+and a \code{sprint\_num} integer ($\ge 1$) associating it with a project sprint.
+
+\section{Canonical Task and Sprint Objects}
+\begin{lstlisting}
+// Canonical Task object returned in GET_TASKS, GET_TASK, UPDATE_TASK, TASK_CREATED, TASK_UPDATED
+{
+  "task_id": 1, "project_id": 1, "title": "Write protocol spec",
+  "description": "Exhaustive RFC-style spec", "assignee_id": 2,
+  "status": "IN_REVIEW", "start_date": "2026-12-27", "due_date": "2026-12-31",
+  "version": 3, "created_at": "2026-12-28T05:04:13Z", "sprint_num": 1
+}
+
+// Canonical Sprint object returned in GET_TASKS, COMPLETE_SPRINT, SPRINT_COMPLETED
+{
+  "sprint_num": 1, "name": "Sprint 1", "status": "ACTIVE",
+  "created_at": "2026-12-28T05:00:00Z", "completed_at": null
+}
+\end{lstlisting}
+Fields \code{assignee\_id}, \code{start\_date}, \code{due\_date}, and \code{completed\_at}
+are nullable JSON values (\code{null} when unset).
+
+% -----------------------------------------------------------------------------
+\section{Task and Sprint Request Catalog}
+
+\reqheader{CREATE\_TASK}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Create a new task at \code{version=1} and \code{status="NOT\_STARTED"} in the active (or specified) sprint.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{project\_id} & integer & Required & Positive integer $\ge 1$; caller must be member. \\
+  \code{title} & string & Required & 1--120 UTF-8 chars. \\
+  \code{description} & string & Optional & 0--1{,}000 UTF-8 chars; defaults to \code{""}. \\
+  \code{assignee\_id} & int | null & Optional & If non-null, \kw{MUST} be a positive int who is a member of \code{project\_id}. \\
+  \code{start\_date} & str | null & Optional & Valid Gregorian \code{YYYY-MM-DD} or \code{null}. \\
+  \code{due\_date} & str | null & Optional & Valid Gregorian \code{YYYY-MM-DD} or \code{null}; if both set, \code{start\_date <= due\_date}. \\
+  \code{sprint\_num} & integer & Optional & Positive integer $\ge 1$; when omitted, defaults to the project's current \code{ACTIVE} sprint. \\
+  \code{operation\_id} & string & Required & 36-char UUID string. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"task\_id": <int>, "version": 1\}}.
+
+\textbf{Push \code{EVENT}:} \code{TASK\_CREATED} (\code{\{"project\_id": P, "task": Task\}}) pushed to all project members except requester.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{NOT\_FOUND} (project missing); \code{PERMISSION\_DENIED} (not a member); \code{INVALID\_REQUEST} (bad title/description/date/sprint\_num, \code{start\_date > due\_date}, or \code{assignee\_id} not a project member).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":11,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"start_date":"2026-12-27","due_date":"2026-12-31","operation_id":"11111111-1111-4111-8111-000000000003"}}
+RES: {"kind":"RES","id":11,"status":"OK","data":{"task_id":1,"version":1}}
+\end{lstlisting}
+
+\reqheader{UPDATE\_TASK}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Partially update mutable metadata fields of a task with optimistic version checking.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{3.1cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{task\_id} & integer & Required & Positive integer $\ge 1$. \\
+  \code{expected\_version} & integer & Required & Positive integer matching current stored \code{tasks.version}. \\
+  \code{patch} & object & Required & Non-empty object containing only keys from \{\code{title}, \code{description}, \code{assignee\_id}, \code{start\_date}, \code{due\_date}, \code{sprint\_num}\}. \code{status} is \textbf{explicitly forbidden} here (must use \code{SET\_TASK\_STATUS}). \\
+  \code{operation\_id} & string & Required & 36-char UUID string. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Validation rules:} Unmentioned fields keep their stored values; merged \code{(assignee\_id, start\_date, due\_date)} are re-checked against membership and \code{start\_date <= due\_date}. SQL \code{UPDATE ... SET version = version + 1 WHERE id = ? AND version = ?} executes atomically.
+
+\textbf{Response \code{OK data}:} \code{\{"task": Task\}} (full updated task with \code{version = expected\_version + 1}).
+
+\textbf{Push \code{EVENT}:} \code{TASK\_UPDATED} (\code{\{"project\_id": P, "task\_id": T, "task": Task, "version": V\}}) pushed to all project members except requester.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{NOT\_FOUND} (task missing); \code{PERMISSION\_DENIED} (not a project member); \code{VERSION\_CONFLICT} (\code{expected\_version != current\_version}); \code{INVALID\_REQUEST} (empty patch, unknown/disallowed key such as \code{status}, bad field value, non-member assignee, or \code{start\_date > due\_date}).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":12,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":2,"patch":{"title":"Write protocol spec"},"operation_id":"11111111-1111-4111-8111-000000000007"}}
+RES: {"kind":"RES","id":12,"status":"OK","data":{"task":{"task_id":1,"project_id":1,"title":"Write protocol spec","description":"","assignee_id":2,"status":"IN_PROGRESS","start_date":"2026-12-27","due_date":"2026-12-31","version":3,"created_at":"2026-12-28T05:00:00Z","sprint_num":1}}}
+\end{lstlisting}
+
+\reqheader{SET\_TASK\_STATUS}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Transition a task's status across the 5-stage workflow with optimistic version checking.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{3.1cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{task\_id} & integer & Required & Positive integer $\ge 1$. \\
+  \code{expected\_version} & integer & Required & Positive integer matching current \code{tasks.version}. \\
+  \code{status} & string & Required & \kw{MUST} be one of \code{"NOT\_STARTED"}, \code{"IN\_PROGRESS"}, \code{"IN\_REVIEW"}, \code{"PASSED"}, or \code{"COMPLETED"}. \\
+  \code{operation\_id} & string & Required & 36-char UUID string. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"task\_id": <int>, "status": "<enum>", "version": <int>\}}.
+
+\textbf{Push \code{EVENT}:} \code{TASK\_UPDATED} (\code{\{"project\_id": P, "task\_id": T, "status": S, "version": V\}}) pushed to all project members except requester.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST}; \code{INVALID\_STATUS} (any string outside the 5 enumerated statuses, e.g., \code{"DONE"}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{VERSION\_CONFLICT}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":13,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_REVIEW","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000003"}}
+RES: {"kind":"RES","id":13,"status":"OK","data":{"task_id":1,"status":"IN_REVIEW","version":2}}
+ERR: {"kind":"RES","id":14,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}
+\end{lstlisting}
+
+\reqheader{GET\_TASKS}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Fetch all tasks and sprint metadata for a project (authoritative snapshot for Sprint List and Gantt).}
+
+\textbf{Request \code{data} fields:} \code{project\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{project\_id} (integer), \code{active\_sprint} (integer, current active sprint number).
+  \item \code{sprints} (array of \code{Sprint} objects ordered by \code{sprint\_num DESC}).
+  \item \code{tasks} (array of \code{Task} objects ordered by \code{task\_id ASC}).
+\end{itemize}
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}, \code{INVALID\_REQUEST}, \code{NOT\_FOUND}, \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":15,"type":"GET_TASKS","data":{"project_id":1}}
+RES: {"kind":"RES","id":15,"status":"OK","data":{"project_id":1,"active_sprint":1,"sprints":[{"sprint_num":1,"name":"Sprint 1","status":"ACTIVE","created_at":"2026-12-28T05:00:00Z","completed_at":null}],"tasks":[...]}}
+\end{lstlisting}
+
+\reqheader{GET\_TASK}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Fetch a single task together with its list of attached file metadata.}
+
+\textbf{Request \code{data} fields:} \code{task\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:} \code{\{"task": Task, "files": [FileMeta, ...]\}}, where each \code{FileMeta} (ordered by \code{file\_id ASC}) contains:
+\code{file\_id} (int), \code{task\_id} (int), \code{name} (string), \code{size\_bytes} (int), \code{hash} (64-char SHA-256 hex), \code{uploader\_id} (int), \code{uploader} (string username), \code{created\_at} (UTC string).
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}, \code{INVALID\_REQUEST}, \code{NOT\_FOUND}, \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":16,"type":"GET_TASK","data":{"task_id":2}}
+RES: {"kind":"RES","id":16,"status":"OK","data":{"task":{...},"files":[{"file_id":1,"task_id":2,"name":"spec.txt","size_bytes":142,"hash":"a3f0...","uploader_id":1,"uploader":"alice","created_at":"2026-12-28T05:04:14Z"}]}}
+\end{lstlisting}
+
+\reqheader{COMPLETE\_SPRINT}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Close the active sprint, start Sprint $N+1$, archive \code{COMPLETED} tasks, and carry unfinished tasks forward.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{project\_id} & integer & Required & Positive integer $\ge 1$; caller must be member. \\
+  \code{operation\_id} & string & Required & 36-char UUID string. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Atomic transaction semantics:}
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item Marks current active sprint $N$ as \code{status="COMPLETED"} with \code{completed\_at=now}.
+  \item Inserts \code{Sprint (N+1)} with \code{status="ACTIVE"}.
+  \item Tasks in Sprint $N$ with \code{status == "COMPLETED"} (Done) \textbf{remain in Sprint $N$} (archived; they \kw{MUST NOT} appear in Sprint $N+1$).
+  \item Tasks in Sprint $N$ with \code{status != "COMPLETED"} (\code{NOT\_STARTED}, \code{IN\_PROGRESS}, \code{IN\_REVIEW}, \code{PASSED}) are updated to \code{sprint\_num = N+1, version = version + 1}.
+\end{enumerate}
+
+\textbf{Response \code{OK data}:}
+\code{\{"project\_id": P, "completed\_sprint": N, "active\_sprint": N+1, "completed\_count": D, "carried\_over\_count": M, "sprints": [Sprint, ...]\}}.
+
+\textbf{Push \code{EVENT}:} \code{SPRINT\_COMPLETED} (same payload) pushed to all project members except requester.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":17,"type":"COMPLETE_SPRINT","data":{"project_id":1,"operation_id":"33333333-3333-4333-8333-000000000001"}}
+RES: {"kind":"RES","id":17,"status":"OK","data":{"project_id":1,"completed_sprint":1,"active_sprint":2,"completed_count":1,"carried_over_count":4,"sprints":[{"sprint_num":2,"name":"Sprint 2","status":"ACTIVE","created_at":"2026-12-28T05:10:00Z","completed_at":null},{"sprint_num":1,"name":"Sprint 1","status":"COMPLETED","created_at":"2026-12-28T05:00:00Z","completed_at":"2026-12-28T05:10:00Z"}]}}
+\end{lstlisting}

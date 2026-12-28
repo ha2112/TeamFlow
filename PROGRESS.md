@@ -60,6 +60,7 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | Access-control (ACL) full sweep | ĐC | verified | `tests/test_acl.sh` 31/31 PASS across all M2+M3+M4 actions: all 31 protected guest actions (`NOT_LOGGED_IN`), outsider project/task/chat/comment/DM/file/call checks (`PERMISSION_DENIED`/`NOT_FOUND`, 0 leaks, 0 `EVENT`s), and non-owner `INVITE_MEMBER` & `END_CALL` (`PERMISSION_DENIED`). |
 | WebRTC browser bridge, UI & Janus SFU compose (D1) | ĐC | verified | `tools/call_bridge.py` (stdlib HTTP/HTTPS + RFC 6455 WS/WSS <-> TeamFlow TCP/TLS), `tools/call_ui/` (mesh `RTCPeerConnection` with real webcam or synthetic test camera + live protocol log), `docker-compose.yml` + `deploy/janus/README.md`; `tests/test_m4_bridge.sh` 13/13 PASS (including >64 KiB SDP routing and WSS->TLS). |
 | Jira-inspired React Web UI, Sprints & M1/M2 wire log (`web/`) | ĐC | verified | White/ocean-blue React SPA (`web/`) with Jira Sprint backlog list (5 fixed statuses `NOT_STARTED`/`IN_PROGRESS`/`IN_REVIEW`/`PASSED`/`COMPLETED`, inline status selector, `COMPLETE_SPRINT` keeping Done archived and carrying unfinished forward, `SPRINT_COMPLETED` push), Task detail drawer (`GET_TASK.files[]` + comments + separate-socket 10 MiB file upload/download with SHA-256), visual Gantt timeline, left/right-aligned Group Chat & 1-to-1 DM, `INVITE_MEMBER` by `user_id` or `username`, WebRTC video calls, auto-reconnect, and M1/M2 live wire protocol log drawer; `make web` + `make test` 251/251 PASS (`test_m4_bridge.sh` 19/19, `test_acl.sh` 32/32). |
+| Formal LaTeX Protocol Specification (`docs/spec/`) | ĐC | verified | Complete Overleaf-ready RFC-style English LaTeX specification (`main.tex` + 11 modular chapters + 5 TikZ vector diagrams): exhaustively documents all 39 `REQ` types, 20 `EVENT` types, 23 `ERROR` codes, 12 SQLite tables, 8 indexes, 251-check verification matrix, and 2-machine deployment topology; automated linter verifies 100% coverage & 0 syntax issues. |
 | M5 final demo script & technical report | ĐC | done | `docs/demo/DEMO-SCRIPT.md` updated for full M1–M4 live demo (incl. TLS, reconnect, WebRTC browser bridge); `docs/REPORT.md` documents architecture, wire protocol, reliability, security, WebRTC, and 244-check verification matrix. |
 
 ## Decision log
@@ -87,6 +88,8 @@ Add rows as tasks start; task names follow PLAN.md §6.
 | D5 | Progress-demo date | open |
 
 ## Session log (newest first)
+
+- 2026-12-28 — `dc/m5-protocol-spec-latex`: authored full Overleaf-ready RFC-style English LaTeX Protocol Specification (`docs/spec/main.tex` + 11 chapters + 5 TikZ diagrams) covering 100% of all 39 `REQ`, 20 `EVENT`, 23 `ERROR` codes, 12 SQLite tables, and 8 indexes; validated 100% coverage and 0 LaTeX lint issues.
 
 - 2026-12-28 — `dc/m5-react-ui`: built full Jira-inspired React Web UI (`web/`, white & ocean-blue palette), added `sprints` table, 5-stage task statuses (`NOT_STARTED`/`IN_PROGRESS`/`IN_REVIEW`/`PASSED`/`COMPLETED`), `COMPLETE_SPRINT` + `SPRINT_COMPLETED` carry-over logic, `INVITE_MEMBER` by `user_id` or `username`, `GET_TASK.files[]`, aligned M3/M4 server `log_line` logs, and upgraded `tools/call_bridge.py` (`web/dist` + M1/M2 `--log-file`); verified `make clean && make && make test` 251/251 PASS with 0 warnings.
 

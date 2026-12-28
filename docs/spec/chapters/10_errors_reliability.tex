@@ -1,0 +1,194 @@
+% =============================================================================
+\chapter{Exhaustive Error Catalog (All 23 Codes), Reliability, and Security}
+\label{ch:errors}
+% =============================================================================
+
+\section{Connection Handling Policy: Framing vs.\ Application Errors}
+\label{sec:error-framing}
+The server enforces a strict two-tier error boundary (\code{server/net.c}, \code{server/dispatch.c}):
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Tier 1 --- Framing / Envelope Faults (\badgeClose):} If frame length $N = 0$,
+        $N > 256$~KiB, $N > 64$~KiB for any type other than \code{RTC\_DESCRIPTION}, invalid
+        UTF-8, non-object JSON, \code{kind != "REQ"}, or \code{id} is missing / not an integer
+        in $[1, 2^{53}-1]$, stream synchronization or request correlation cannot be trusted.
+        The server emits a best-effort \code{EVENT PROTOCOL\_ERROR} carrying
+        \code{PROTOCOL\_ERROR} or \code{MESSAGE\_TOO\_LARGE}, discards remaining buffered
+        bytes, and closes the socket.
+  \item \textbf{Tier 2 --- Application / Semantic Faults (\badgeKeep):} Once \code{kind=="REQ"}
+        and a valid \code{id} are parsed, all validation, authentication, authorization,
+        conflict, file-transfer, call, and backpressure errors return \code{RES ERROR} echoing
+        \code{id} while keeping the TCP/TLS connection healthy and reusable.
+\end{itemize}
+
+\section{Exhaustive Error Code Catalog (All 23 Codes)}
+Table~\ref{tab:errors} enumerates every single \code{TF\_ERR\_*} constant defined in
+\code{common/protocol.h}.
+
+\begin{longtable}{@{}L{3.8cm}L{1.5cm}L{5.3cm}L{4.5cm}@{}}
+  \caption{Complete catalog of all 23 protocol error codes (\code{common/protocol.h}).}
+  \label{tab:errors} \\
+  \toprule
+  \textbf{Error Code} & \textbf{Conn} & \textbf{Trigger Conditions (Exhaustive)} & \textbf{Client Recovery Action} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Error Code} & \textbf{Conn} & \textbf{Trigger Conditions (Exhaustive)} & \textbf{Client Recovery Action} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+
+  \code{INVALID\_REQUEST} & \badgeKeep &
+    Missing/wrong-type \code{type} or \code{data}; missing/invalid UUID \code{operation\_id}; wrong socket role (e.g., main req on file socket, \code{BIND\_*} on logged-in socket); \code{REGISTER}/\code{LOGIN} while already logged in; field length/format bounds; spaces/control chars in \code{username} or \code{file\_name}; invalid Gregorian date or \code{start\_date > due\_date}; non-member assignee; empty \code{patch} or disallowed patch key (\code{status}); duplicate member/pending invite; self-DM; nonzero \code{READ\_FILE} \code{offset}; already-bound/finished upload; duplicate active call or double \code{JOIN\_CALL}. &
+    Fix client input / UI state; do not retry blindly with identical invalid parameters. \\
+  \midrule
+  \code{UNKNOWN\_TYPE} & \badgeKeep &
+    \code{REQ.type} is not among the 39 registered handlers in \code{server/dispatch.c}. &
+    Surface unsupported action; verify client/server version compatibility. \\
+  \midrule
+  \code{NOT\_LOGGED\_IN} & \badgeKeep &
+    Any \code{NEED\_LOGIN} request (32 protected actions) or main-socket \code{FINISH\_UPLOAD}/\code{CANCEL\_UPLOAD} sent while \code{user\_id == 0}. &
+    Prompt or execute \code{LOGIN}, then retry. \\
+  \midrule
+  \code{PERMISSION\_DENIED} & \badgeKeep &
+    Non-member accessing project-scoped resource (\code{GET\_PROJECT}, tasks, sprint, chat, comments, files, calls); non-owner invoking \code{INVITE\_MEMBER} or \code{END\_CALL}; invalid \code{BIND\_TRANSFER} token; mismatched \code{upload\_id}/\code{download\_id} on bound file socket; \code{LEAVE\_CALL} when not a participant. &
+    Display authorization error; do not retry. \\
+  \midrule
+  \code{NOT\_FOUND} & \badgeKeep &
+    Unknown \code{project\_id}, \code{task\_id}, \code{file\_id}, \code{call\_id}, target user (\code{INVITE\_MEMBER}/\code{SEND\_DM}/\code{GET\_DM\_HISTORY}), unknown or non-owned \code{invitation\_id} (\code{RESPOND\_INVITE}), or unknown/non-owned \code{upload\_id} (\code{GET\_TRANSFER\_STATUS}, \code{FINISH\_UPLOAD}, \code{CANCEL\_UPLOAD}). &
+    Refresh local list/cache; inform user resource does not exist. \\
+  \midrule
+  \code{USERNAME\_TAKEN} & \badgeKeep &
+    \code{REGISTER} with a \code{username} already present in \code{users}. &
+    Ask user to pick another username. \\
+  \midrule
+  \code{INVALID\_CREDENTIALS} & \badgeKeep &
+    \code{LOGIN} with unknown username \emph{or} non-matching PBKDF2 password. &
+    Prompt user to re-enter credentials. \\
+  \midrule
+  \code{INVALID\_STATUS} & \badgeKeep &
+    \code{SET\_TASK\_STATUS} with \code{status} outside \{\code{NOT\_STARTED}, \code{IN\_PROGRESS}, \code{IN\_REVIEW}, \code{PASSED}, \code{COMPLETED}\}. &
+    Use one of the 5 normative status constants. \\
+  \midrule
+  \code{VERSION\_CONFLICT} & \badgeKeep &
+    \code{UPDATE\_TASK} or \code{SET\_TASK\_STATUS} where \code{expected\_version != tasks.version}. &
+    Reload task via \code{GET\_TASK}/\code{GET\_TASKS}, review concurrent change, re-submit with current version and a \emph{new} \code{operation\_id}. \\
+  \midrule
+  \code{IDEMPOTENCY\_CONFLICT} & \badgeKeep &
+    \code{operation\_id} already recorded in \code{operations} within 24~h for a different \code{user\_id}, \code{type}, or SHA-256 \code{payload\_hash}. &
+    Generate a fresh UUID v4 \code{operation\_id} for distinct mutations; reuse only for verbatim retries. \\
+  \midrule
+  \code{INVITATION\_NOT\_PENDING} & \badgeKeep &
+    \code{RESPOND\_INVITE} on an invitation already \code{ACCEPTED} or \code{DECLINED}. &
+    Refresh invitations via \code{LIST\_INVITATIONS}. \\
+  \midrule
+  \code{MESSAGE\_TOO\_LARGE} & \badgeClose &
+    Frame header $N > 256$~KiB, or $N > 64$~KiB for any request type other than \code{RTC\_DESCRIPTION}. Delivered via \code{EVENT PROTOCOL\_ERROR}. &
+    Reconnect; enforce $\le 64$~KiB normal / $\le 256$~KiB SDP framing bounds. \\
+  \midrule
+  \code{PROTOCOL\_ERROR} & \badgeClose &
+    Frame header $N = 0$, invalid UTF-8, non-object JSON, \code{kind != "REQ"}, or missing/invalid \code{id}. Delivered via \code{EVENT PROTOCOL\_ERROR}. &
+    Reconnect and fix wire encoding/framing bug. \\
+  \midrule
+  \code{FILE\_TOO\_LARGE} & \badgeKeep &
+    \code{UPLOAD\_FILE} with \code{size > 10{,}485{,}760} (10~MiB), or \code{FILE\_CHUNK} pushing cumulative received bytes above declared \code{size} or 10~MiB (server cleans \code{.part}). &
+    Reject/abort upload; enforce $\le 10$~MiB file size limit. \\
+  \midrule
+  \code{QUOTA\_EXCEEDED} & \badgeKeep &
+    Defined in \code{common/protocol.h} (\code{TF\_ERR\_QUOTA\_EXCEEDED}); reserved for optional per-project storage quota enforcement. &
+    Display quota notice; free storage before retrying. \\
+  \midrule
+  \code{TRANSFER\_EXPIRED} & \badgeKeep &
+    Upload/download token expired ($> \text{TTL}$, default 60~s), idle upload timed out, token revoked by \code{LOGOUT}/main disconnect, or single-use download token reused. Also emitted via \code{EVENT TRANSFER\_FAILED} on mid-stream revocation. &
+    Re-authorize transfer from the main socket (\code{UPLOAD\_FILE} / \code{DOWNLOAD\_FILE}) and open a fresh file socket. \\
+  \midrule
+  \code{INVALID\_CHUNK} & \badgeKeep &
+    \code{FILE\_CHUNK} with out-of-order \code{index != next\_index}, invalid/non-canonical Base64, 0-byte chunk, or decoded chunk $>32$~KiB. &
+    Query \code{GET\_TRANSFER\_STATUS} for \code{next\_index} or restart upload cleanly. \\
+  \midrule
+  \code{UPLOAD\_INCOMPLETE} & \badgeKeep &
+    \code{FINISH\_UPLOAD} called before \code{BIND\_TRANSFER} or when \code{bytes\_received != declared\_size}; also recorded in slot state if upload socket closes prematurely. &
+    Send remaining chunks (or re-upload if socket dropped). \\
+  \midrule
+  \code{CALL\_NOT\_ACTIVE} & \badgeKeep &
+    \code{JOIN\_CALL}, \code{LEAVE\_CALL}, \code{END\_CALL}, \code{RTC\_DESCRIPTION}, or \code{ICE\_CANDIDATE} targeting a call with \code{status == "ENDED"}. &
+    Teardown local WebRTC state and refresh \code{GET\_ACTIVE\_CALL}. \\
+  \midrule
+  \code{INVALID\_SIGNAL} & \badgeKeep &
+    \code{RTC\_DESCRIPTION} or \code{ICE\_CANDIDATE} with unbound \code{pc\_id}, unknown \code{target\_pc\_id}, bad \code{description.type}/empty \code{sdp}, or malformed \code{candidate}. &
+    Reconcile participant list via \code{GET\_ACTIVE\_CALL}; drop stale peer connection. \\
+  \midrule
+  \code{SFU\_UNAVAILABLE} & \badgeKeep &
+    \code{CREATE\_CALL} when configured Janus SFU (\code{-S}) is unreachable or returns a non-2xx/error response (DB transaction cleanly aborted; no call created). &
+    Retry with backoff or verify Janus container availability. \\
+  \midrule
+  \code{BUSY} & \badgeKeep &
+    Server worker job queue full (\code{pool\_submit() < 0}), all 128 upload/download slots occupied, 64 active calls reached, or 32 participants in a call. &
+    Retry after short exponential backoff (reusing \code{operation\_id} for mutations). \\
+  \midrule
+  \code{INTERNAL\_ERROR} & \badgeKeep &
+    Unexpected SQLite error, OS/disk I/O failure, CSPRNG failure, or missing stored file on disk. &
+    Retry idempotently after delay; inspect \code{server.log}. \\
+\end{longtable}
+
+\section{Idempotency, Optimistic Concurrency, and Reconnect Resync}
+
+\subsection{24-Hour Transactional \texttt{operation\_id} Deduplication (\texttt{server/request.c})}
+All 13 mutating requests (\code{CREATE\_PROJECT}, \code{INVITE\_MEMBER}, \code{RESPOND\_INVITE},
+\code{CREATE\_TASK}, \code{UPDATE\_TASK}, \code{SET\_TASK\_STATUS}, \code{COMPLETE\_SPRINT},
+\code{SEND\_CHAT}, \code{ADD\_COMMENT}, \code{SEND\_DM}, \code{UPLOAD\_FILE},
+\code{FINISH\_UPLOAD}, \code{CREATE\_CALL}) require a 36-character UUID \code{operation\_id}:
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item Upon \code{req\_begin()}, the server prunes \code{operations} rows older than
+        \code{TF\_OPERATION\_TTL\_SEC} (24~hours) and computes \code{payload\_hash} =
+        $\text{SHA-256}(\text{type} \parallel \text{"\textbackslash n"} \parallel \text{canonical\_json(data)})$.
+  \item If \code{operation\_id} exists with matching \code{(user\_id, type, payload\_hash)},
+        the server returns the cached \code{result\_json} as \code{RES OK} without re-executing
+        the mutation or re-pushing \code{EVENT}s.
+  \item If \code{operation\_id} exists with a different \code{user\_id}, \code{type}, or
+        \code{payload\_hash}, the server rejects with \code{IDEMPOTENCY\_CONFLICT}.
+  \item Only \textbf{successful} mutations write to \code{operations} inside the same SQLite
+        \code{COMMIT}; failed requests roll back cleanly.
+\end{enumerate}
+
+\subsection{Client Liveness, Exponential Backoff Reconnect, and Catch-Up}
+Both the C11 client (\code{client/conn.c}) and React web client (\code{web/src/lib/teamflowClient.js})
+implement the full reliability lifecycle:
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item \textbf{Idle \code{PING} \& Silent-Server Timeout:} When connected and idle for
+        \code{ping\_idle\_sec} (default 30~s; CLI \code{-i}), the client transmits
+        \code{PING \{\}}. If no frame arrives from the server for \code{ping\_timeout\_sec}
+        (default 90~s; CLI \code{-t}), the client forces a socket shutdown and initiates
+        reconnection.
+  \item \textbf{Exponential Backoff:} Reconnect retries back off exponentially (C11 CLI:
+        200~ms $\rightarrow$ 5{,}000~ms; React client: 1~s $\rightarrow$ 10~s) until TCP/TLS
+        re-establishes.
+  \item \textbf{Automatic Re-\code{LOGIN} \& Queued Mutation Retry:} If previously
+        authenticated (credentials kept in memory only, wiped on \code{LOGOUT}), the client
+        automatically sends \code{LOGIN}, then replays any in-flight/queued mutating requests
+        retaining their original \code{operation\_id} so transient disconnects cause zero
+        duplicate records.
+  \item \textbf{Incremental Catch-Up \& Display Deduplication:} Following re-\code{LOGIN},
+        the client refreshes \code{LIST\_PROJECTS}, \code{LIST\_INVITATIONS}, \code{GET\_TASKS},
+        \code{GET\_ACTIVE\_CALL}, and invokes \code{GET\_CHAT\_HISTORY} / \code{GET\_DM\_HISTORY}
+        with each tracked conversation's highest observed \code{after\_message\_id}. Display
+        layers deduplicate by \code{message\_id}/\code{comment\_id} to absorb overlaps between
+        catch-up snapshots and concurrent push \code{EVENT}s.
+\end{enumerate}
+
+\section{Security and Access-Control Enforcement}
+\begin{itemize}[leftmargin=1.8em,itemsep=2pt]
+  \item \textbf{Credential Protection:} PBKDF2-HMAC-SHA256 (100{,}000 iterations, 16-byte
+        CSPRNG salt, constant-time \code{CRYPTO\_memcmp}); \code{server.log} and bridge
+        \code{--log-file} automatically redact \code{"password":"***"} while preserving exact
+        wire \code{len=}.
+  \item \textbf{Transport Confidentiality:} TLS~1.2+ across both main and file sockets
+        (\code{-C}/\code{-K} on server, \code{--tls --ca} on client and bridge, plus optional
+        HTTPS/WSS browser termination via \code{--cert}/\code{--key}).
+  \item \textbf{Strict Tenant Isolation (32-Check ACL Sweep):} Every project-scoped read,
+        write, chat, comment, file transfer, sprint action, and call action enforces
+        \code{require\_member()} inside the DB transaction. Outsiders receive
+        \code{PERMISSION\_DENIED} or \code{NOT\_FOUND}, zero rows in \code{LIST\_PROJECTS} /
+        \code{GET\_DM\_HISTORY}, and zero push \code{EVENT}s. Owner-only actions
+        (\code{INVITE\_MEMBER}, \code{END\_CALL}) enforce \code{projects.owner\_id == user\_id}.
+\end{itemize}
