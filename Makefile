@@ -56,6 +56,7 @@ test: all tests/test_frame
 	sh tests/test_m3_gantt.sh
 	sh tests/test_m3_file.sh
 	sh tests/test_m4_calls.sh
+	sh tests/test_m4_bridge.sh
 	sh tests/test_m4_tls.sh
 	sh tests/test_m4_reconnect.sh
 	sh tests/test_acl.sh
