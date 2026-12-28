@@ -4,6 +4,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 static cJSON *make_chat_object(long long id, long long project_id, long long sender_id, const char *sender,
@@ -37,6 +38,7 @@ void h_send_chat(Req *r)
         return;
     }
     long long message_id = db_last_id();
+    log_line("conn#%lu user %lld sent chat#%lld in project#%lld", r->c->id, req_user(r), message_id, project_id);
     char sender[4 * TF_USERNAME_MAX + 1];
     lookup_username(req_user(r), sender);
 

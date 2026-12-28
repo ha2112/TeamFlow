@@ -4,6 +4,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 int require_member(Req *r, long long project_id)
@@ -153,11 +154,14 @@ void h_create_project(Req *r)
         return;
     }
     long long project_id = db_last_id();
-    if (db_run("INSERT INTO memberships VALUES (?, ?, 'OWNER')", "ii", req_user(r), project_id))
+    if (db_run("INSERT INTO memberships VALUES (?, ?, 'OWNER')", "ii", req_user(r), project_id) ||
+        db_run("INSERT INTO sprints(project_id, sprint_num, name, status, created_at) VALUES (?, 1, 'Sprint 1', 'ACTIVE', ?)",
+               "is", project_id, now))
     {
         req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
         return;
     }
+    log_line("conn#%lu user %lld created project#%lld", r->c->id, req_user(r), project_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "project_id", (double)project_id);
     req_ok(r, out);
@@ -165,8 +169,22 @@ void h_create_project(Req *r)
 
 void h_invite_member(Req *r)
 {
-    long long project_id, invitee;
-    if (req_long(r, "project_id", 1, &project_id) < 0 || req_long(r, "user_id", 1, &invitee) < 0 || req_begin(r))
+    long long project_id, invitee = 0;
+    const char *invitee_username = NULL;
+    if (req_long(r, "project_id", 1, &project_id) < 0)
+        return;
+    int has_uid = req_long(r, "user_id", 0, &invitee);
+    if (has_uid < 0)
+        return;
+    int has_uname = req_string(r, "username", 1, TF_USERNAME_MAX, 0, &invitee_username);
+    if (has_uname < 0)
+        return;
+    if (!has_uid && !has_uname)
+    {
+        req_error(r, TF_ERR_INVALID_REQUEST, "username or user_id is required");
+        return;
+    }
+    if (req_begin(r))
         return;
 
     // Only the owner invites (design slide 22).
@@ -186,6 +204,19 @@ void h_invite_member(Req *r)
     {
         req_error(r, TF_ERR_PERMISSION_DENIED, "only the project owner can invite");
         return;
+    }
+
+    if (!has_uid)
+    {
+        st = db_prepare("SELECT id FROM users WHERE username = ?", "s", invitee_username);
+        if (st && sqlite3_step(st) == SQLITE_ROW)
+            invitee = sqlite3_column_int64(st, 0);
+        sqlite3_finalize(st);
+        if (invitee == 0)
+        {
+            req_error(r, TF_ERR_NOT_FOUND, "user '%s' does not exist", invitee_username);
+            return;
+        }
     }
 
     // ASSUMPTION: members and users with a pending invitation cannot be invited again.
@@ -221,6 +252,8 @@ void h_invite_member(Req *r)
         return;
     }
     long long invitation_id = db_last_id();
+    log_line("conn#%lu user %lld invited user %lld to project#%lld (invite#%lld)",
+             r->c->id, req_user(r), invitee, project_id, invitation_id);
 
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "invitation_id", (double)invitation_id);
@@ -320,6 +353,8 @@ void h_respond_invite(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld %s invite#%lld for project#%lld",
+             r->c->id, invitee, status, invitation_id, project_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "project_id", (double)project_id);
     cJSON_AddStringToObject(out, "status", status);

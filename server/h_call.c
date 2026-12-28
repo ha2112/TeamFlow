@@ -185,6 +185,7 @@ void call_on_conn_leave(Conn *c)
     for (int i = 0; i < nnotices; i++)
     {
         LeftNotice *ln = &notices[i];
+        log_line("conn#%lu user %lld left call#%lld on disconnect (%s)", c->id, ln->user_id, ln->call_id, ln->pc_id);
         cJSON *ev = cJSON_CreateObject();
         cJSON_AddStringToObject(ev, TF_F_KIND, TF_KIND_EVENT);
         cJSON_AddStringToObject(ev, TF_F_TYPE, TF_EV_PARTICIPANT_LEFT);
@@ -307,6 +308,8 @@ void h_create_call(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld created call#%lld in project#%lld (room=%s, pc=%s)",
+             r->c->id, req_user(r), call_id, project_id, room_id, pc_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "call_id", (double)call_id);
     cJSON_AddNumberToObject(out, "project_id", (double)project_id);
@@ -401,6 +404,7 @@ void h_join_call(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld joined call#%lld (%s)", r->c->id, req_user(r), call_id, pc_id);
     const char *role = sfu_is_enabled() ? "offerer" : (existing_count == 0 ? "offerer" : "answerer");
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "call_id", (double)call_id);
@@ -461,6 +465,7 @@ void h_leave_call(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld left call#%lld (%s)", r->c->id, req_user(r), call_id, pc_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "call_id", (double)call_id);
     cJSON_AddStringToObject(out, "status", "LEFT");
@@ -505,6 +510,7 @@ void h_end_call(Req *r)
     for (int i = 0; i < ndropped; i++)
         conn_unref(dropped[i]);
 
+    log_line("conn#%lu user %lld ended call#%lld", r->c->id, req_user(r), call_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "call_id", (double)call_id);
     cJSON_AddStringToObject(out, "status", "ENDED");

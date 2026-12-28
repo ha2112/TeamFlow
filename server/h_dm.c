@@ -4,6 +4,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 static int user_exists(long long user_id, char username_out[4 * TF_USERNAME_MAX + 1])
@@ -68,6 +69,7 @@ void h_send_dm(Req *r)
         return;
     }
     long long message_id = db_last_id();
+    log_line("conn#%lu user %lld sent dm#%lld to user %lld", r->c->id, me, message_id, recipient_id);
     char sender_name[4 * TF_USERNAME_MAX + 1];
     lookup_username(me, sender_name);
 

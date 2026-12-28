@@ -63,8 +63,10 @@ void h_register(Req *r)
         req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
         return;
     }
+    long long user_id = db_last_id();
+    log_line("conn#%lu registered user %lld (%s)", r->c->id, user_id, username);
     cJSON *out = cJSON_CreateObject();
-    cJSON_AddNumberToObject(out, "user_id", (double)db_last_id());
+    cJSON_AddNumberToObject(out, "user_id", (double)user_id);
     req_ok(r, out);
 }
 

@@ -4,6 +4,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 static cJSON *make_comment_object(long long id, long long task_id, long long author_id, const char *author,
@@ -41,6 +42,7 @@ void h_add_comment(Req *r)
         return;
     }
     long long comment_id = db_last_id();
+    log_line("conn#%lu user %lld added comment#%lld on task#%lld", r->c->id, req_user(r), comment_id, task_id);
     char author[4 * TF_USERNAME_MAX + 1];
     lookup_username(req_user(r), author);
 

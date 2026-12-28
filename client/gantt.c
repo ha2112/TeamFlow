@@ -202,6 +202,10 @@ static char status_symbol(const char *status)
 {
     if (strcmp(status, TF_TASK_COMPLETED) == 0)
         return '#';
+    if (strcmp(status, TF_TASK_PASSED) == 0)
+        return '+';
+    if (strcmp(status, TF_TASK_IN_REVIEW) == 0)
+        return '~';
     if (strcmp(status, TF_TASK_IN_PROGRESS) == 0)
         return '=';
     return '.';
@@ -211,6 +215,10 @@ static const char *status_tag(const char *status)
 {
     if (strcmp(status, TF_TASK_COMPLETED) == 0)
         return "DONE";
+    if (strcmp(status, TF_TASK_PASSED) == 0)
+        return "PASS";
+    if (strcmp(status, TF_TASK_IN_REVIEW) == 0)
+        return "REVW";
     if (strcmp(status, TF_TASK_IN_PROGRESS) == 0)
         return "PROG";
     return "TODO";

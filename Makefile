@@ -14,9 +14,13 @@ SERVER_OBJS := server/main.o server/net.o server/conn.o server/pool.o server/log
                server/h_auth.o server/h_project.o server/h_task.o server/h_chat.o server/h_comment.o server/h_dm.o server/h_file.o server/h_call.o
 CLIENT_OBJS := client/main.o client/conn.o client/render.o client/cli.o client/gantt.o client/transfer.o
 
-.PHONY: all test clean
+.PHONY: all web test clean
 
 all: server/server client/client tools/rawclient
+
+web:
+	npm --prefix web ci || npm --prefix web install
+	npm --prefix web run build
 
 server/server: $(SERVER_OBJS) $(COMMON_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(SQLITE_LIBS) $(SSL_LIBS) -lpthread

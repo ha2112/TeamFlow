@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS invitations (
     created_at TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sprints (
+    id           INTEGER PRIMARY KEY,
+    project_id   INTEGER NOT NULL REFERENCES projects(id),
+    sprint_num   INTEGER NOT NULL CHECK (sprint_num >= 1),
+    name         TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'ACTIVE'
+                 CHECK (status IN ('ACTIVE', 'COMPLETED')),
+    created_at   TEXT    NOT NULL,
+    completed_at TEXT,
+    UNIQUE (project_id, sprint_num)
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     id          INTEGER PRIMARY KEY,
     project_id  INTEGER NOT NULL REFERENCES projects(id),
@@ -44,11 +56,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     description TEXT    NOT NULL DEFAULT '',
     assignee_id INTEGER,                     -- optional (slide 23)
     status      TEXT    NOT NULL DEFAULT 'NOT_STARTED'
-                CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'COMPLETED')),
+                CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'IN_REVIEW', 'PASSED', 'COMPLETED')),
     start_date  TEXT,                        -- "YYYY-MM-DD"
     due_date    TEXT,
     version     INTEGER NOT NULL DEFAULT 1,  -- incremented on every save (slide 19)
     created_at  TEXT    NOT NULL,
+    sprint_num  INTEGER NOT NULL DEFAULT 1 CHECK (sprint_num >= 1),
     -- start_date <= due_date when both are set (slide 12, 20)
     CHECK (start_date IS NULL OR due_date IS NULL OR start_date <= due_date),
     -- Assignee belongs to the project (slide 12); not checked when NULL.
@@ -113,6 +126,7 @@ CREATE TABLE IF NOT EXISTS operations (
     created_at   TEXT    NOT NULL            -- pruned after 24 h
 );
 
+CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_num);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_chat_project ON chat_messages(project_id, id);
 CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(sender_id, recipient_id, id);
