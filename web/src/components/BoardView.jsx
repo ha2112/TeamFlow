@@ -93,10 +93,10 @@ export default function BoardView({
           <h1 className="page-title">Board</h1>
           <div className="toolbar-group">
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
-              <RefreshCw size={13} /> Refresh
+              <RefreshCw size={15} /> Refresh
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenCreateTask}>
-              <Plus size={14} /> Create issue
+              <Plus size={16} /> Create issue
             </button>
           </div>
         </div>
@@ -104,7 +104,7 @@ export default function BoardView({
         <div className="toolbar">
           <div className="toolbar-group">
             <div className="search-box">
-              <Search size={14} />
+              <Search size={16} />
               <input
                 className="input input-sm"
                 placeholder="Search board..."
@@ -115,7 +115,7 @@ export default function BoardView({
 
             <select
               className="select select-sm"
-              style={{ width: 170 }}
+              style={{ width: 200 }}
               value={assigneeFilter}
               onChange={(e) => setAssigneeFilter(e.target.value)}
             >
@@ -268,7 +268,7 @@ export default function BoardView({
                                 <span
                                   className="avatar"
                                   title={`Assigned to ${assignee.username}`}
-                                  style={{ width: 24, height: 24, fontSize: 10, background: tone.bg, color: tone.fg }}
+                                  style={{ width: 30, height: 30, fontSize: 12, background: tone.bg, color: tone.fg }}
                                 >
                                   {initialsOf(assignee.username)}
                                 </span>
@@ -277,9 +277,9 @@ export default function BoardView({
                                   className="avatar"
                                   title="Unassigned"
                                   style={{
-                                    width: 24,
-                                    height: 24,
-                                    fontSize: 10,
+                                    width: 30,
+                                    height: 30,
+                                    fontSize: 12,
                                     background: 'var(--bg-subtle)',
                                     color: 'var(--ink-muted)',
                                   }}

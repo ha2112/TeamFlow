@@ -17,7 +17,9 @@ export default function DmView({
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
 
-  const activePeer = knownPeers.find((p) => p.user_id === activePeerId) || (activePeerId ? { user_id: activePeerId, username: `User #${activePeerId}` } : null);
+  const activePeer =
+    knownPeers.find((p) => p.user_id === activePeerId) ||
+    (activePeerId ? { user_id: activePeerId, username: `User #${activePeerId}` } : null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -63,7 +65,7 @@ export default function DmView({
           <h1 className="page-title">Direct Messages</h1>
           {activePeer && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRefreshDm(activePeer.user_id)}>
-              <RefreshCw size={13} /> Sync history
+              <RefreshCw size={15} /> Sync history
             </button>
           )}
         </div>
@@ -73,10 +75,10 @@ export default function DmView({
         <div className="dm-layout">
           <div className="dm-sidebar">
             <div className="dm-sidebar-head">
-              <div className="sidebar-label" style={{ marginBottom: 8 }}>
+              <div className="sidebar-label" style={{ marginBottom: 10 }}>
                 Open DM by User ID
               </div>
-              <form onSubmit={openById} style={{ display: 'flex', gap: 6 }}>
+              <form onSubmit={openById} style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="input input-sm"
                   type="number"
@@ -86,17 +88,17 @@ export default function DmView({
                   onChange={(e) => setManualId(e.target.value)}
                 />
                 <button type="submit" className="btn btn-primary btn-sm" title="Open conversation">
-                  <UserPlus size={13} />
+                  <UserPlus size={15} />
                 </button>
               </form>
             </div>
 
             <div className="dm-peer-list">
-              <div className="sidebar-label" style={{ padding: '6px 8px 4px' }}>
+              <div className="sidebar-label" style={{ padding: '6px 10px 6px' }}>
                 Teammates
               </div>
               {knownPeers.length === 0 ? (
-                <div style={{ padding: 12, fontSize: 12, color: 'var(--ink-muted)' }}>
+                <div style={{ padding: 14, fontSize: 13.5, color: 'var(--ink-muted)' }}>
                   Enter a user ID above or join a shared project to see teammates here.
                 </div>
               ) : (
@@ -110,14 +112,17 @@ export default function DmView({
                       className={`dm-peer-btn ${p.user_id === activePeerId ? 'active' : ''}`}
                       onClick={() => onSelectPeer(p.user_id)}
                     >
-                      <span className="avatar" style={{ width: 26, height: 26, fontSize: 11, background: tone.bg, color: tone.fg }}>
+                      <span
+                        className="avatar"
+                        style={{ width: 34, height: 34, fontSize: 13, background: tone.bg, color: tone.fg }}
+                      >
                         {initialsOf(p.username)}
                       </span>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {p.username}
                         </div>
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                        <div className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
                           User #{p.user_id}
                         </div>
                       </div>
@@ -132,21 +137,21 @@ export default function DmView({
           <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
             {!activePeer ? (
               <div className="empty-state" style={{ margin: 'auto' }}>
-                <Mail size={34} color="var(--ink-muted)" />
+                <Mail size={40} color="var(--ink-muted)" />
                 <h3>Select a teammate</h3>
                 <p>Private 1-to-1 conversations are delivered exclusively to sender and recipient (SEND_DM / DM_RECEIVED).</p>
               </div>
             ) : (
               <>
                 <div className="chat-head">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Lock size={14} color="var(--blue)" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <Lock size={16} color="var(--blue)" />
                     <strong>{activePeer.username}</strong>
-                    <span className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+                    <span className="mono" style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
                       #{activePeer.user_id}
                     </span>
                   </div>
-                  <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>Private 1-to-1 channel</span>
+                  <span style={{ fontSize: 13, color: 'var(--ink-muted)' }}>Private 1-to-1 channel</span>
                 </div>
 
                 <div className="chat-messages">
@@ -157,21 +162,26 @@ export default function DmView({
                     </div>
                   ) : (
                     messages.map((m) => {
+                      const isMine = currentUser && m.sender_id === currentUser.user_id;
                       const tone = avatarTone(m.sender_id);
                       return (
-                        <div key={m.message_id} className="msg-row">
-                          <span className="avatar" style={{ width: 32, height: 32, fontSize: 12, background: tone.bg, color: tone.fg }}>
+                        <div key={m.message_id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
+                          <span
+                            className="avatar"
+                            title={m.sender}
+                            style={{ width: 36, height: 36, fontSize: 13, background: tone.bg, color: tone.fg }}
+                          >
                             {initialsOf(m.sender)}
                           </span>
-                          <div className="msg-body">
-                            <div className="msg-meta">
-                              <span className="msg-author">{m.sender}</span>
-                              <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                          <div className="chat-bubble-col">
+                            <div className="chat-bubble-meta">
+                              <span className="msg-author">{isMine ? `${m.sender} (You)` : m.sender}</span>
+                              <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
                                 #{m.message_id}
                               </span>
                               <span className="msg-time">{formatShortDate(m.created_at)}</span>
                             </div>
-                            <div className="msg-text">{m.text}</div>
+                            <div className="chat-bubble">{m.text}</div>
                           </div>
                         </div>
                       );
@@ -190,8 +200,8 @@ export default function DmView({
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={handleKeyDown}
                   />
-                  <button type="submit" className="btn btn-primary" disabled={sending || !text.trim()}>
-                    <Send size={14} /> Send
+                  <button type="submit" className="btn btn-primary" style={{ height: 44 }} disabled={sending || !text.trim()}>
+                    <Send size={16} /> Send
                   </button>
                 </form>
               </>

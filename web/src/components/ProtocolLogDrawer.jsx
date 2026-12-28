@@ -91,10 +91,10 @@ export default function ProtocolLogDrawer({ logs, onClear, onClose }) {
   ];
 
   return (
-    <section className="log-dock" style={{ height: tall ? 400 : 230 }}>
+    <section className="log-dock" style={{ height: tall ? 440 : 270 }}>
       <div className="log-dock-head">
         <div className="log-dock-title">
-          <Terminal size={14} color="var(--blue)" />
+          <Terminal size={16} color="var(--blue)" />
           <span>Protocol Wire Log (M1/M2 Exact Frames)</span>
           <span className="mono" style={{ fontWeight: 500, color: 'var(--ink-muted)' }}>
             {filtered.length}/{logs.length}
@@ -113,36 +113,36 @@ export default function ProtocolLogDrawer({ logs, onClear, onClose }) {
             </button>
           ))}
 
-          <div className="search-box" style={{ width: 170 }}>
-            <Search size={12} />
+          <div className="search-box" style={{ width: 200 }}>
+            <Search size={14} />
             <input
               className="input input-sm"
-              style={{ height: 24, fontSize: 12, paddingLeft: 26 }}
+              style={{ height: 28, fontSize: 13, paddingLeft: 30 }}
               placeholder="Filter type or JSON..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--ink-secondary)' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: 'var(--ink-secondary)' }}>
             <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
             Auto-scroll
           </label>
 
-          <button type="button" className="btn btn-subtle btn-sm" style={{ height: 24 }} onClick={exportLogFile} title="Export .log file">
-            <Download size={12} /> Export
+          <button type="button" className="btn btn-subtle btn-xs" onClick={exportLogFile} title="Export .log file">
+            <Download size={13} /> Export
           </button>
 
-          <button type="button" className="btn btn-subtle btn-sm" style={{ height: 24 }} onClick={onClear} title="Clear log">
-            <Trash2 size={12} />
+          <button type="button" className="btn btn-subtle btn-xs" onClick={onClear} title="Clear log">
+            <Trash2 size={13} />
           </button>
 
-          <button type="button" className="btn btn-subtle btn-sm" style={{ height: 24 }} onClick={() => setTall((v) => !v)} title="Resize console">
-            {tall ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          <button type="button" className="btn btn-subtle btn-xs" onClick={() => setTall((v) => !v)} title="Resize console">
+            {tall ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
           </button>
 
-          <button type="button" className="btn btn-subtle btn-sm" style={{ height: 24 }} onClick={onClose} title="Close console">
-            <X size={13} />
+          <button type="button" className="btn btn-subtle btn-xs" onClick={onClose} title="Close console">
+            <X size={15} />
           </button>
         </div>
       </div>

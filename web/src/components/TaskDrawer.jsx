@@ -163,14 +163,14 @@ export default function TaskDrawer({
     <div className="drawer-backdrop" onClick={onClose}>
       <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="mono" style={{ fontWeight: 700, color: 'var(--blue)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="mono" style={{ fontWeight: 700, fontSize: 15, color: 'var(--blue)' }}>
               TF-{task.task_id}
             </span>
             <span className="version-pill">version {task.version}</span>
             <select
               className="select select-sm"
-              style={{ width: 136 }}
+              style={{ width: 155 }}
               value={task.status}
               disabled={statusBusy}
               onChange={(e) => changeStatus(e.target.value)}
@@ -397,7 +397,7 @@ export default function TaskDrawer({
                   const tone = avatarTone(c.author_id);
                   return (
                     <div key={c.comment_id} className="msg-row">
-                      <span className="avatar" style={{ width: 26, height: 26, fontSize: 11, background: tone.bg, color: tone.fg }}>
+                      <span className="avatar" style={{ width: 32, height: 32, fontSize: 12, background: tone.bg, color: tone.fg }}>
                         {initialsOf(c.author)}
                       </span>
                       <div className="msg-body">

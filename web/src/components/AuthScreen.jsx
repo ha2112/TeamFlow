@@ -46,7 +46,7 @@ export default function AuthScreen({
         <div className="auth-brand">
           <div className="brand-mark">T</div>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>TeamFlow</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--ink)' }}>TeamFlow</div>
           </div>
         </div>
         <p className="auth-subtitle">Project boards, timelines, team chat, file transfers, and video calls.</p>
@@ -116,8 +116,8 @@ export default function AuthScreen({
             />
           </div>
 
-          <button type="submit" className="btn btn-primary" disabled={busy} style={{ width: '100%', height: 36 }}>
-            {mode === 'login' ? <LogIn size={15} /> : <UserPlus size={15} />}
+          <button type="submit" className="btn btn-primary" disabled={busy} style={{ width: '100%', height: 44, fontSize: 15 }}>
+            {mode === 'login' ? <LogIn size={17} /> : <UserPlus size={17} />}
             {busy ? 'Working...' : mode === 'login' ? 'Sign in to TeamFlow' : 'Register & sign in'}
           </button>
         </form>

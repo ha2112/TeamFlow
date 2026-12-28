@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Hash, RefreshCw, Send, Users } from 'lucide-react';
 import { avatarTone, formatShortDate, initialsOf } from '../lib/protocol';
 
-export default function ChatView({ project, members, messages, onSend, onRefresh }) {
+export default function ChatView({ project, currentUser, members, messages, onSend, onRefresh }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef(null);
@@ -43,10 +43,10 @@ export default function ChatView({ project, members, messages, onSend, onRefresh
           <h1 className="page-title">Group Chat</h1>
           <div className="toolbar-group">
             <span className="lozenge lozenge-member">
-              <Users size={11} /> {members.length} members
+              <Users size={13} /> {members.length} members
             </span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
-              <RefreshCw size={13} /> Sync history
+              <RefreshCw size={15} /> Sync history
             </button>
           </div>
         </div>
@@ -55,12 +55,12 @@ export default function ChatView({ project, members, messages, onSend, onRefresh
       <div className="page-content" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         <div className="chat-layout">
           <div className="chat-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-              <Hash size={15} color="var(--blue)" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+              <Hash size={17} color="var(--blue)" />
               <span>{project.name}</span>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              Broadcast to all project members (SEND_CHAT / CHAT_MESSAGE_CREATED)
+            <span style={{ fontSize: 13, color: 'var(--ink-muted)' }}>
+              Project channel · SEND_CHAT / CHAT_MESSAGE_CREATED
             </span>
           </div>
 
@@ -72,21 +72,26 @@ export default function ChatView({ project, members, messages, onSend, onRefresh
               </div>
             ) : (
               messages.map((m) => {
+                const isMine = currentUser && m.sender_id === currentUser.user_id;
                 const tone = avatarTone(m.sender_id);
                 return (
-                  <div key={m.message_id} className="msg-row">
-                    <span className="avatar" style={{ width: 32, height: 32, fontSize: 12, background: tone.bg, color: tone.fg }}>
+                  <div key={m.message_id} className={`chat-bubble-row ${isMine ? 'mine' : 'theirs'}`}>
+                    <span
+                      className="avatar"
+                      title={m.sender}
+                      style={{ width: 36, height: 36, fontSize: 13, background: tone.bg, color: tone.fg }}
+                    >
                       {initialsOf(m.sender)}
                     </span>
-                    <div className="msg-body">
-                      <div className="msg-meta">
-                        <span className="msg-author">{m.sender}</span>
-                        <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                    <div className="chat-bubble-col">
+                      <div className="chat-bubble-meta">
+                        <span className="msg-author">{isMine ? `${m.sender} (You)` : m.sender}</span>
+                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
                           #{m.message_id}
                         </span>
                         <span className="msg-time">{formatShortDate(m.created_at)}</span>
                       </div>
-                      <div className="msg-text">{m.text}</div>
+                      <div className="chat-bubble">{m.text}</div>
                     </div>
                   </div>
                 );
@@ -105,8 +110,8 @@ export default function ChatView({ project, members, messages, onSend, onRefresh
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
             />
-            <button type="submit" className="btn btn-primary" disabled={sending || !text.trim()}>
-              <Send size={14} /> Send
+            <button type="submit" className="btn btn-primary" style={{ height: 44 }} disabled={sending || !text.trim()}>
+              <Send size={16} /> Send
             </button>
           </form>
         </div>

@@ -40,12 +40,11 @@ export default function Sidebar({
           <span className="sidebar-label">Projects</span>
           <button
             type="button"
-            className="btn btn-subtle btn-sm"
-            style={{ height: 24, padding: '0 6px' }}
+            className="btn btn-subtle btn-xs"
             onClick={onOpenCreateProject}
             title="Create project"
           >
-            <Plus size={13} /> New
+            <Plus size={15} /> New
           </button>
         </div>
 
@@ -69,7 +68,7 @@ export default function Sidebar({
                     {p.name}
                   </span>
                   {p.member_role === 'OWNER' && (
-                    <span className="lozenge lozenge-owner" style={{ height: 16, fontSize: 9 }}>
+                    <span className="lozenge lozenge-owner" style={{ height: 20, fontSize: 10 }}>
                       OWN
                     </span>
                   )}
@@ -81,7 +80,7 @@ export default function Sidebar({
       </div>
 
       <nav className="sidebar-nav">
-        <div className="sidebar-label" style={{ padding: '4px 10px 6px' }}>
+        <div className="sidebar-label" style={{ padding: '4px 12px 8px' }}>
           Workspace
         </div>
         {navItems.map((item) => {
@@ -95,7 +94,7 @@ export default function Sidebar({
               className={`nav-item ${activeView === item.id ? 'active' : ''}`}
               onClick={() => onSelectView(item.id)}
             >
-              <Icon size={16} />
+              <Icon size={19} />
               <span>{item.label}</span>
               {item.live && <span className="nav-badge nav-badge-live">LIVE</span>}
               {!item.live && item.badge > 0 && <span className="nav-badge">{item.badge}</span>}

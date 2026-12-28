@@ -888,6 +888,7 @@ export default function App() {
               ) : activeView === 'chat' ? (
                 <ChatView
                   project={activeProject}
+                  currentUser={user}
                   members={currentMembers}
                   messages={currentChat}
                   onSend={handleSendChat}

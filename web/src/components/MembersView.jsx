@@ -100,8 +100,8 @@ export default function MembersView({ project, currentUser, members, onInvite, o
                 return (
                   <tr key={m.user_id}>
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span className="avatar" style={{ width: 28, height: 28, fontSize: 11, background: tone.bg, color: tone.fg }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <span className="avatar" style={{ width: 34, height: 34, fontSize: 13, background: tone.bg, color: tone.fg }}>
                           {initialsOf(m.username)}
                         </span>
                         <span style={{ fontWeight: 600 }}>

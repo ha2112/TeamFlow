@@ -87,7 +87,7 @@ export default function GanttView({ project, tasks, onRefresh, onOpenCreateTask,
                 <div className="gantt-header-label">Issue</div>
                 <div
                   className="gantt-days"
-                  style={{ gridTemplateColumns: `repeat(${timeline.totalDays}, minmax(36px, 1fr))` }}
+                  style={{ gridTemplateColumns: `repeat(${timeline.totalDays}, minmax(52px, 1fr))` }}
                 >
                   {timeline.days.map((d) => (
                     <div key={d.iso} className={`gantt-day-cell ${d.iso === timeline.todayIso ? 'today' : ''}`}>

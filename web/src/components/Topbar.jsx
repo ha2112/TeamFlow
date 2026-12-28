@@ -50,13 +50,13 @@ export default function Topbar({
 
         {activeProject && (
           <button type="button" className="btn btn-primary btn-sm" onClick={onOpenCreateTask}>
-            <Plus size={14} />
+            <Plus size={16} />
             Create
           </button>
         )}
 
         {activeProject && (
-          <span style={{ fontSize: 13, color: 'var(--ink-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {activeProject.name}
           </span>
         )}
@@ -78,7 +78,7 @@ export default function Topbar({
         <button type="button" className="conn-pill" onClick={onPing} title="Click to send PING frame">
           <span className={`dot ${dotClass}`} />
           <span style={{ textTransform: 'capitalize' }}>{connState}</span>
-          <Wifi size={12} />
+          <Wifi size={14} />
         </button>
 
         <div className="popover-anchor" ref={popRef}>
@@ -88,7 +88,7 @@ export default function Topbar({
             onClick={() => setInviteOpen((v) => !v)}
             title="Project invitations"
           >
-            <Bell size={16} />
+            <Bell size={19} />
             {pendingInvites.length > 0 && <span className="badge-count">{pendingInvites.length}</span>}
           </button>
 
@@ -156,9 +156,9 @@ export default function Topbar({
           onClick={onToggleLog}
           title="Toggle M1/M2 Wire Protocol Log Console"
         >
-          <Terminal size={14} />
+          <Terminal size={16} />
           <span>Protocol Log</span>
-          <span className="mono" style={{ opacity: 0.8 }}>
+          <span className="mono" style={{ opacity: 0.85 }}>
             ({logCount})
           </span>
         </button>
@@ -167,7 +167,7 @@ export default function Topbar({
           <div className="user-chip">
             <span
               className="avatar"
-              style={{ width: 22, height: 22, fontSize: 10, background: tone.bg, color: tone.fg }}
+              style={{ width: 28, height: 28, fontSize: 12, background: tone.bg, color: tone.fg }}
             >
               {initialsOf(user.username)}
             </span>
@@ -176,8 +176,8 @@ export default function Topbar({
           </div>
         )}
 
-        <button type="button" className="btn btn-subtle btn-sm" onClick={onLogout} title="Log out">
-          <LogOut size={14} />
+        <button type="button" className="btn btn-subtle btn-icon" onClick={onLogout} title="Log out">
+          <LogOut size={18} />
         </button>
       </div>
     </header>
