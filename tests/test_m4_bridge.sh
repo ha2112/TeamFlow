@@ -200,7 +200,10 @@ assert bob.rpc("REGISTER", {"username": "bob", "password": "bobpass12"})["status
 assert alice.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
 assert bob.rpc("LOGIN", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
 assert alice.rpc("CREATE_PROJECT", {"name": "Video Proj", "operation_id": "e0000000-0000-4000-8000-000000000001"})["status"] == "OK"
-assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2, "operation_id": "e0000000-0000-4000-8000-000000000002"})["status"] == "OK"
+ri_bad = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "ghost_user", "operation_id": "e0000000-0000-4000-8000-000000000099"})
+ri_ok = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "bob", "operation_id": "e0000000-0000-4000-8000-000000000002"})
+ok("bridge WS: INVITE_MEMBER by username succeeds and unknown username -> NOT_FOUND",
+   ri_ok["status"] == "OK" and ri_bad["status"] == "ERROR" and ri_bad["error"]["code"] == "NOT_FOUND")
 assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True, "operation_id": "e0000000-0000-4000-8000-000000000003"})["status"] == "OK"
 assert alice.wait_event("MEMBER_JOINED") is not None
 

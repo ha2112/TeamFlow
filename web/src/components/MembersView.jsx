@@ -3,7 +3,7 @@ import { Mail, RefreshCw, UserPlus } from 'lucide-react';
 import { avatarTone, initialsOf } from '../lib/protocol';
 
 export default function MembersView({ project, currentUser, members, onInvite, onRefresh, onOpenDm }) {
-  const [userId, setUserId] = useState('');
+  const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
@@ -14,16 +14,17 @@ export default function MembersView({ project, currentUser, members, onInvite, o
     e.preventDefault();
     setError('');
     setOkMsg('');
-    const id = Number(userId);
-    if (!Number.isInteger(id) || id < 1) {
-      setError('Enter a valid positive integer user_id.');
+    const val = target.trim();
+    if (!val) {
+      setError('Enter a user ID or username to invite.');
       return;
     }
     setBusy(true);
     try {
-      const res = await onInvite(id);
-      setOkMsg(`Invitation #${res.invitation_id} sent to user #${id} (status: ${res.status}).`);
-      setUserId('');
+      const res = await onInvite(val);
+      const label = /^\d+$/.test(val) ? `user #${val}` : `"${val}"`;
+      setOkMsg(`Invitation #${res.invitation_id} sent to ${label} (status: ${res.status}).`);
+      setTarget('');
     } catch (err) {
       setError(`${err.code ? `[${err.code}] ` : ''}${err.message}`);
     } finally {
@@ -42,42 +43,42 @@ export default function MembersView({ project, currentUser, members, onInvite, o
         <div className="page-title-row">
           <h1 className="page-title">Members</h1>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
-            <RefreshCw size={13} /> Refresh
+            <RefreshCw size={15} /> Refresh
           </button>
         </div>
       </div>
 
-      <div className="page-content" style={{ maxWidth: 840 }}>
+      <div className="page-content" style={{ maxWidth: 900 }}>
         {isOwner && (
           <div
             style={{
-              padding: 16,
-              marginBottom: 18,
+              padding: 20,
+              marginBottom: 22,
               border: '1px solid var(--border)',
               borderRadius: 'var(--radius-md)',
               background: '#fafbfc',
             }}
           >
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Invite member to {project.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginBottom: 12 }}>
-              Only the project owner can send invitations (INVITE_MEMBER). The invitee receives a real-time
-              INVITATION_CREATED event.
+            <div style={{ fontWeight: 600, fontSize: 16, marginBottom: 5 }}>Invite member to {project.name}</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-muted)', marginBottom: 14 }}>
+              Only the project owner can send invitations (INVITE_MEMBER by user ID or username). The invitee receives a
+              real-time INVITATION_CREATED notification.
             </div>
             {error && <div className="banner banner-error">{error}</div>}
             {okMsg && <div className="banner banner-info">{okMsg}</div>}
-            <form onSubmit={submitInvite} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <form onSubmit={submitInvite} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               <input
                 className="input input-sm"
-                style={{ maxWidth: 220 }}
-                type="number"
-                min={1}
-                placeholder="Target user_id (e.g. 2)"
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
+                style={{ maxWidth: 280 }}
+                type="text"
+                maxLength={32}
+                placeholder="User ID (e.g. 3) or username"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
                 required
               />
-              <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !userId}>
-                <UserPlus size={13} /> {busy ? 'Sending...' : 'Send invitation'}
+              <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !target.trim()}>
+                <UserPlus size={15} /> {busy ? 'Sending...' : 'Send invitation'}
               </button>
             </form>
           </div>
@@ -88,9 +89,9 @@ export default function MembersView({ project, currentUser, members, onInvite, o
             <thead>
               <tr>
                 <th>Member</th>
-                <th style={{ width: 110 }}>User ID</th>
-                <th style={{ width: 120 }}>Role</th>
-                <th style={{ width: 140 }}>Action</th>
+                <th style={{ width: 120 }}>User ID</th>
+                <th style={{ width: 130 }}>Role</th>
+                <th style={{ width: 150 }}>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -120,7 +121,7 @@ export default function MembersView({ project, currentUser, members, onInvite, o
                     <td>
                       {!isMe && (
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenDm(m.user_id)}>
-                          <Mail size={12} /> Message
+                          <Mail size={14} /> Message
                         </button>
                       )}
                     </td>

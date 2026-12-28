@@ -537,11 +537,11 @@ export default function App() {
     notify(`Created project "${name}" (#${res.project_id})`, 'success');
   }
 
-  async function handleInviteMember(targetUserId) {
-    return client.request('INVITE_MEMBER', {
-      project_id: activeProjectId,
-      user_id: targetUserId,
-    });
+  async function handleInviteMember(target) {
+    const payload = { project_id: activeProjectId };
+    if (/^\d+$/.test(target)) payload.user_id = Number(target);
+    else payload.username = target;
+    return client.request('INVITE_MEMBER', payload);
   }
 
   async function handleRespondInvite(invitationId, accept) {
