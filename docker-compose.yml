@@ -1,0 +1,12 @@
+# Optional Janus WebRTC VideoRoom SFU for TeamFlow (`./server/server -S http://127.0.0.1:8088/janus`).
+# TeamFlow works without Docker in P2P/mesh relay mode; start this service only when
+# demonstrating the Janus VideoRoom HTTP SFU adapter (design slides 9, 28).
+services:
+  janus:
+    image: canyan/janus-gateway:latest
+    container_name: teamflow-janus
+    ports:
+      - "8088:8088"          # Janus HTTP REST API (used by server/sfu.c)
+      - "8188:8188"          # Janus WebSocket API
+      - "20000-20100:20000-20100/udp" # WebRTC SRTP/ICE media port range
+    restart: unless-stopped
