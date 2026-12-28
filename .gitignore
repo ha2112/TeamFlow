@@ -15,6 +15,10 @@ __pycache__/
 # Demo deck build files
 /docs/demo/build/
 
+# React web client build & dependencies
+/web/node_modules/
+/web/dist/
+
 # Runtime data
 *.db
 *.db-journal
