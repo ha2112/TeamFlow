@@ -1,10 +1,12 @@
 #!/bin/sh
-# End-to-end tests for tools/call_bridge.py and tools/call_ui/:
-# 1. HTTP static UI & /health endpoints
-# 2. Two concurrent RFC 6455 WebSocket peers performing full WebRTC call signaling
+# End-to-end tests for tools/call_bridge.py, React web UI (web/dist) / tools/call_ui/:
+# 1. HTTP static UI (React SPA bundle + assets + SPA route fallback, or call_ui fallback) & /health
+# 2. Bridge M1/M2 log file (UTC timestamps + redacted passwords)
+# 3. Separate-socket file upload + GET_TASK files[] + separate-socket file download via WS
+# 4. Two concurrent RFC 6455 WebSocket peers performing full WebRTC call signaling
 #    (>64 KiB SDP offer/answer with target_pc_id, ICE object & null, WS ping/pong,
 #    abrupt WS disconnect -> PARTICIPANT_LEFT, END_CALL)
-# 3. HTTPS/WSS bridge -> TLS TeamFlow server (-C/-K + --tls --ca --cert --key)
+# 5. HTTPS/WSS bridge -> TLS TeamFlow server (-C/-K + --tls --ca --cert --key)
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
@@ -16,7 +18,6 @@ P_BRG=$((BASE_PORT + 1))
 P_TLS_SRV=$((BASE_PORT + 2))
 P_TLS_BRG=$((BASE_PORT + 3))
 PIDS=""
-fail=0
 
 cleanup() {
     for p in $PIDS; do
@@ -33,7 +34,8 @@ trap cleanup EXIT
 PIDS="$PIDS $!"
 sleep 0.4
 
-python3 "$ROOT/tools/call_bridge.py" --http-port "$P_BRG" --server-host 127.0.0.1 --server-port "$P_SRV" --quiet > "$W/bridge.out" 2>&1 &
+python3 "$ROOT/tools/call_bridge.py" --http-port "$P_BRG" --server-host 127.0.0.1 --server-port "$P_SRV" \
+    --log-file "$W/bridge.log" --quiet > "$W/bridge.out" 2>&1 &
 PIDS="$PIDS $!"
 sleep 0.4
 
@@ -53,10 +55,12 @@ python3 "$ROOT/tools/call_bridge.py" --http-port "$P_TLS_BRG" \
 PIDS="$PIDS $!"
 sleep 0.4
 
-python3 - "$P_BRG" "$P_TLS_BRG" "$W/cert.pem" <<'PY'
-import base64, hashlib, json, os, socket, ssl, struct, sys, time, urllib.request
+python3 - "$P_BRG" "$P_TLS_BRG" "$W/cert.pem" "$W/bridge.log" "$ROOT" <<'PY'
+import base64, hashlib, json, os, re, socket, ssl, struct, sys, time, urllib.request
 
-brg_port, tls_brg_port, cert_path = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+brg_port, tls_brg_port, cert_path, bridge_log, root = (
+    int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+)
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 class WsPeer:
@@ -160,17 +164,34 @@ def ok(name, cond):
     results.append((name, bool(cond)))
 
 # 1. HTTP static UI and /health checks
+has_react_dist = os.path.isfile(os.path.join(root, "web", "dist", "index.html"))
 with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}/") as r:
     html = r.read().decode()
-    ok("HTTP GET / serves TeamFlow WebRTC call UI", r.status == 200 and "TeamFlow WebRTC Call Client" in html)
-with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}/app.js") as r:
-    js = r.read().decode()
-    ok("HTTP GET /app.js serves WebRTC mesh client script", r.status == 200 and "RTCPeerConnection" in js)
+    if has_react_dist:
+        ok("HTTP GET / serves built React TeamFlow SPA", r.status == 200 and "<title>TeamFlow</title>" in html and 'id="root"' in html)
+        m_js = re.search(r'src="(/assets/[^"]+\.js)"', html)
+        m_css = re.search(r'href="(/assets/[^"]+\.css)"', html)
+        js_ok = css_ok = False
+        if m_js:
+            with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}{m_js.group(1)}") as rj:
+                js_body = rj.read().decode()
+                js_ok = rj.status == 200 and "RTCPeerConnection" in js_body
+        if m_css:
+            with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}{m_css.group(1)}") as rc_css:
+                css_ok = rc_css.status == 200 and "--blue:" in rc_css.read().decode()
+        ok("HTTP GET /assets/*.js and *.css serve React bundle", js_ok and css_ok)
+        with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}/projects/1") as rspa:
+            ok("HTTP SPA route fallback serves index.html", rspa.status == 200 and 'id="root"' in rspa.read().decode())
+    else:
+        ok("HTTP GET / serves fallback TeamFlow WebRTC UI", r.status == 200 and "TeamFlow WebRTC Call Client" in html)
+        with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}/app.js") as rj:
+            ok("HTTP GET /app.js serves WebRTC mesh client script", rj.status == 200 and "RTCPeerConnection" in rj.read().decode())
+
 with urllib.request.urlopen(f"http://127.0.0.1:{brg_port}/health") as r:
     h = json.loads(r.read().decode())
     ok("HTTP GET /health reports bridge status OK", r.status == 200 and h["status"] == "ok" and h["tls"] is False)
 
-# 2. Two WebSocket peers run full WebRTC signaling through bridge -> TeamFlow server
+# 2. Two WebSocket peers: auth, project, task, separate-socket file transfer, WebRTC signaling
 alice = WsPeer(brg_port)
 bob = WsPeer(brg_port)
 
@@ -182,6 +203,57 @@ assert alice.rpc("CREATE_PROJECT", {"name": "Video Proj", "operation_id": "e0000
 assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2, "operation_id": "e0000000-0000-4000-8000-000000000002"})["status"] == "OK"
 assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True, "operation_id": "e0000000-0000-4000-8000-000000000003"})["status"] == "OK"
 assert alice.wait_event("MEMBER_JOINED") is not None
+
+# Separate-socket file upload + GET_TASK files[] + separate-socket download via WebSocket
+assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Spec PDF", "operation_id": "e0000000-0000-4000-8000-000000000010"})["status"] == "OK"
+assert bob.wait_event("TASK_CREATED") is not None
+
+payload_bytes = b"TeamFlow separate-socket file via WS!\n" * 1500
+want_sha = hashlib.sha256(payload_bytes).hexdigest()
+ru = alice.rpc("UPLOAD_FILE", {
+    "task_id": 1, "file_name": "spec.txt", "size": len(payload_bytes),
+    "operation_id": "e0000000-0000-4000-8000-000000000011"
+})
+assert ru["status"] == "OK"
+up_ws = WsPeer(brg_port)
+assert up_ws.rpc("BIND_TRANSFER", {"upload_id": ru["data"]["upload_id"], "transfer_token": ru["data"]["transfer_token"]})["status"] == "OK"
+idx = 0
+for off in range(0, len(payload_bytes), 32768):
+    chunk = payload_bytes[off:off+32768]
+    assert up_ws.rpc("FILE_CHUNK", {
+        "upload_id": ru["data"]["upload_id"], "index": idx, "content_b64": base64.b64encode(chunk).decode()
+    })["status"] == "OK"
+    idx += 1
+rf = up_ws.rpc("FINISH_UPLOAD", {
+    "upload_id": ru["data"]["upload_id"], "operation_id": "e0000000-0000-4000-8000-000000000012"
+})
+up_ws.close()
+ev_fa_bob = bob.wait_event("FILE_ATTACHED")
+ev_fa_alice = alice.wait_event("FILE_ATTACHED")
+gt = bob.rpc("GET_TASK", {"task_id": 1})
+files_list = gt["data"].get("files", [])
+ok("bridge WS: separate-socket upload + GET_TASK returns files[] with SHA-256",
+   rf["status"] == "OK" and rf["data"]["hash"] == want_sha
+   and ev_fa_bob is not None and ev_fa_alice is not None
+   and len(files_list) == 1 and files_list[0]["hash"] == want_sha)
+
+rd = bob.rpc("DOWNLOAD_FILE", {"file_id": rf["data"]["file_id"]})
+dl_ws = WsPeer(brg_port)
+assert dl_ws.rpc("BIND_DOWNLOAD", {"download_id": rd["data"]["download_id"], "token": rd["data"]["token"]})["status"] == "OK"
+assert dl_ws.rpc("READ_FILE", {"download_id": rd["data"]["download_id"], "offset": 0})["status"] == "OK"
+dl_buf = bytearray()
+dl_done = False
+while not dl_done:
+    ev = dl_ws.wait_event("FILE_CHUNK", timeout=1.0)
+    if ev is not None:
+        dl_buf.extend(base64.b64decode(ev["data"]["content_b64"]))
+    else:
+        evc = dl_ws.wait_event("DOWNLOAD_COMPLETE", timeout=2.0)
+        assert evc is not None
+        dl_done = True
+dl_ws.close()
+ok("bridge WS: separate-socket download matches uploaded bytes & SHA-256",
+   bytes(dl_buf) == payload_bytes and hashlib.sha256(dl_buf).hexdigest() == want_sha)
 
 # WebSocket Ping -> Pong
 alice.send_frame(0x9, b"hb")
@@ -238,9 +310,17 @@ ev_left = alice.wait_event("PARTICIPANT_LEFT")
 ok("bridge WS: abrupt browser disconnect triggers PARTICIPANT_LEFT",
    ev_left is not None and ev_left["data"]["pc_id"] == bob_pc)
 
-re = alice.rpc("END_CALL", {"call_id": cid})
-ok("bridge WS: END_CALL succeeds", re["status"] == "OK")
+re_call = alice.rpc("END_CALL", {"call_id": cid})
+ok("bridge WS: END_CALL succeeds", re_call["status"] == "OK")
 alice.close()
+
+# Bridge log file verification (M1/M2 format: UTC timestamp + redacted passwords)
+time.sleep(0.1)
+with open(bridge_log, "r", encoding="utf-8") as lf:
+    log_text = lf.read()
+ok("bridge --log-file writes M1/M2 format with passwords redacted",
+   "SEND conn#1 len=" in log_text and "RECV conn#1 len=" in log_text
+   and '"password":"***"' in log_text and "alicepass1" not in log_text and "bobpass12" not in log_text)
 
 # 3. HTTPS/WSS bridge -> TLS TeamFlow server
 ctx = ssl.create_default_context(cafile=cert_path)
