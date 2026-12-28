@@ -4,6 +4,8 @@ CLAUDE.md
 # Build outputs (names from PLAN.md §4)
 *.o
 *.d
+*.pyc
+__pycache__/
 /server/server
 /client/client
 /tools/rawclient
