@@ -44,7 +44,7 @@ Reused patterns from class code (`multi-thread tcp/chat-server.c`, `chat-client.
 
 | ID | Question | Needed by | Recommendation |
 | --- | --- | --- | --- |
-| **D1** | Video media path. **Decided 2026-12-08: WebRTC** with an SFU, as on design slides 9, 28 and 29 (from-scratch UDP dropped). Still to choose: which SFU and which client media library. | M4 (spike in M3) | **Janus VideoRoom** (SFU written in C) + a small C helper `tf-call` using **GStreamer `webrtcbin`** (camera capture, VP8, DTLS-SRTP, video window); our server relays SDP/ICE as `RTC_DESCRIPTION` / `ICE_CANDIDATE`, STUN/TURN for NAT. Highest-risk item, so spike it before M4. |
+| **D1** | Video media path. **Decided 2026-12-08: WebRTC** (from-scratch UDP dropped). **Settled 2026-12-28:** WebRTC Browser Bridge (`tools/call_bridge.py` + `tools/call_ui/`) talking over TeamFlow's TCP/TLS signaling protocol (`RTC_DESCRIPTION` / `ICE_CANDIDATE` with `target_pc_id` mesh relay), plus optional **Janus VideoRoom SFU** via `docker-compose.yml` + `-S <janus_url>`. | M4 | Works on Windows/macOS/Linux Chrome/Edge without building GStreamer C; supports both real webcam/mic and synthetic test camera streams. |
 | D2 | TLS from day one or added at the end? | M4 | Plaintext first behind a `conn_read/conn_write` wrapper, OpenSSL in M4. Note: with `select()`, check `SSL_pending()` before waiting again. |
 | D3 | Deadline / demo date | Now | Plan below uses relative weeks; fill dates in PROGRESS.md. |
 | D4 | Target OS for the demo (macOS vs Linux lab machines) | M1 | Build and run CI-style checks on both if possible; avoid macOS-only or Linux-only calls. |
