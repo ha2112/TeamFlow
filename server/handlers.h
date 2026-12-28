@@ -28,6 +28,7 @@ void h_update_task(Req *r);
 void h_set_task_status(Req *r);
 void h_get_tasks(Req *r);
 void h_get_task(Req *r);
+void h_complete_sprint(Req *r);
 
 // h_chat.c (design slides 24, 25, 39)
 void h_send_chat(Req *r);

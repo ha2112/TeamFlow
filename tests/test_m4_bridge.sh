@@ -207,6 +207,28 @@ assert alice.wait_event("MEMBER_JOINED") is not None
 # Separate-socket file upload + GET_TASK files[] + separate-socket download via WebSocket
 assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Spec PDF", "operation_id": "e0000000-0000-4000-8000-000000000010"})["status"] == "OK"
 assert bob.wait_event("TASK_CREATED") is not None
+assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Carryover task", "operation_id": "e0000000-0000-4000-8000-000000000013"})["status"] == "OK"
+assert bob.wait_event("TASK_CREATED") is not None
+
+# Verify 5-stage statuses (IN_REVIEW, PASSED, COMPLETED) and COMPLETE_SPRINT carry-over
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "IN_REVIEW", "expected_version": 1, "operation_id": "e0000000-0000-4000-8000-000000000014"})["status"] == "OK"
+assert bob.wait_event("TASK_UPDATED") is not None
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "PASSED", "expected_version": 2, "operation_id": "e0000000-0000-4000-8000-000000000015"})["status"] == "OK"
+assert bob.wait_event("TASK_UPDATED") is not None
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 3, "operation_id": "e0000000-0000-4000-8000-000000000016"})["status"] == "OK"
+assert bob.wait_event("TASK_UPDATED") is not None
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 2, "status": "IN_REVIEW", "expected_version": 1, "operation_id": "e0000000-0000-4000-8000-000000000017"})["status"] == "OK"
+assert bob.wait_event("TASK_UPDATED") is not None
+
+rcs = alice.rpc("COMPLETE_SPRINT", {"project_id": 1, "operation_id": "e0000000-0000-4000-8000-000000000018"})
+ev_sp = bob.wait_event("SPRINT_COMPLETED")
+gts = bob.rpc("GET_TASKS", {"project_id": 1})
+tmap = {t["task_id"]: t for t in gts["data"]["tasks"]}
+ok("bridge WS: 5-stage status & COMPLETE_SPRINT archives Done in Sprint 1 and carries unfinished to Sprint 2",
+   rcs["status"] == "OK" and rcs["data"]["active_sprint"] == 2
+   and rcs["data"]["completed_count"] == 1 and rcs["data"]["carried_over_count"] == 1
+   and ev_sp is not None and ev_sp["data"]["active_sprint"] == 2
+   and tmap[1]["sprint_num"] == 1 and tmap[2]["sprint_num"] == 2)
 
 payload_bytes = b"TeamFlow separate-socket file via WS!\n" * 1500
 want_sha = hashlib.sha256(payload_bytes).hexdigest()

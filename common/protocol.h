@@ -67,9 +67,11 @@
 
 // ---- Enumerations ------------------------------------------------------
 
-// Task status (slides 23, 34)
+// Task status (slides 23, 34; extended with review/QA stages)
 #define TF_TASK_NOT_STARTED "NOT_STARTED"
 #define TF_TASK_IN_PROGRESS "IN_PROGRESS"
+#define TF_TASK_IN_REVIEW "IN_REVIEW"
+#define TF_TASK_PASSED "PASSED"
 #define TF_TASK_COMPLETED "COMPLETED"
 
 // Invitation status (slide 12)
@@ -96,12 +98,13 @@
 #define TF_REQ_LIST_INVITATIONS "LIST_INVITATIONS"
 #define TF_REQ_RESPOND_INVITE "RESPOND_INVITE"
 
-// Tasks (slide 23)
+// Tasks and sprints (slide 23)
 #define TF_REQ_CREATE_TASK "CREATE_TASK"
 #define TF_REQ_UPDATE_TASK "UPDATE_TASK"
 #define TF_REQ_SET_TASK_STATUS "SET_TASK_STATUS"
 #define TF_REQ_GET_TASKS "GET_TASKS"
 #define TF_REQ_GET_TASK "GET_TASK"
+#define TF_REQ_COMPLETE_SPRINT "COMPLETE_SPRINT"
 
 // Chat and comments (slide 24) + 1-to-1 direct messages
 #define TF_REQ_SEND_CHAT "SEND_CHAT"
@@ -140,6 +143,7 @@
 #define TF_EV_MEMBER_JOINED "MEMBER_JOINED"
 #define TF_EV_TASK_CREATED "TASK_CREATED"
 #define TF_EV_TASK_UPDATED "TASK_UPDATED"
+#define TF_EV_SPRINT_COMPLETED "SPRINT_COMPLETED"
 #define TF_EV_CHAT_MESSAGE_CREATED "CHAT_MESSAGE_CREATED"
 #define TF_EV_DM_RECEIVED "DM_RECEIVED"
 #define TF_EV_COMMENT_ADDED "COMMENT_ADDED"

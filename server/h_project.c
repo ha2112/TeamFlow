@@ -154,7 +154,9 @@ void h_create_project(Req *r)
         return;
     }
     long long project_id = db_last_id();
-    if (db_run("INSERT INTO memberships VALUES (?, ?, 'OWNER')", "ii", req_user(r), project_id))
+    if (db_run("INSERT INTO memberships VALUES (?, ?, 'OWNER')", "ii", req_user(r), project_id) ||
+        db_run("INSERT INTO sprints(project_id, sprint_num, name, status, created_at) VALUES (?, 1, 'Sprint 1', 'ACTIVE', ?)",
+               "is", project_id, now))
     {
         req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
         return;
