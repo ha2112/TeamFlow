@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   CalendarRange,
-  Kanban,
+  Layers,
   Mail,
   MessageSquare,
   Plus,
@@ -25,7 +25,7 @@ export default function Sidebar({
   const hasProject = activeProjectId != null;
 
   const navItems = [
-    { id: 'board', label: 'Board', icon: Kanban, needsProject: true },
+    { id: 'board', label: 'Sprints', icon: Layers, needsProject: true },
     { id: 'gantt', label: 'Timeline', icon: CalendarRange, needsProject: true },
     { id: 'chat', label: 'Group Chat', icon: MessageSquare, needsProject: true, badge: unreadChat },
     { id: 'dm', label: 'Direct Messages', icon: Mail, needsProject: false, badge: unreadDm },

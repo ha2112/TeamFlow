@@ -7,6 +7,7 @@ export const MUTATION_TYPES = new Set([
   'CREATE_TASK',
   'UPDATE_TASK',
   'SET_TASK_STATUS',
+  'COMPLETE_SPRINT',
   'SEND_CHAT',
   'ADD_COMMENT',
   'SEND_DM',
@@ -16,9 +17,11 @@ export const MUTATION_TYPES = new Set([
 ]);
 
 export const TASK_STATUSES = [
-  { id: 'NOT_STARTED', label: 'To Do', short: 'TO DO' },
-  { id: 'IN_PROGRESS', label: 'In Progress', short: 'IN PROGRESS' },
-  { id: 'COMPLETED', label: 'Done', short: 'DONE' },
+  { id: 'NOT_STARTED', label: 'To Do', short: 'TO DO', tone: 'todo' },
+  { id: 'IN_PROGRESS', label: 'In Progress', short: 'IN PROGRESS', tone: 'progress' },
+  { id: 'IN_REVIEW', label: 'Review', short: 'REVIEW', tone: 'review' },
+  { id: 'PASSED', label: 'Passed', short: 'PASSED', tone: 'passed' },
+  { id: 'COMPLETED', label: 'Done', short: 'DONE', tone: 'done' },
 ];
 
 export const TF_FILE_MAX = 10 * 1024 * 1024;

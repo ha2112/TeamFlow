@@ -60,7 +60,7 @@ export function CreateProjectModal({ onClose, onCreate }) {
   );
 }
 
-export function CreateTaskModal({ projectName, members, onClose, onCreate }) {
+export function CreateTaskModal({ projectName, activeSprintNum = 1, members, onClose, onCreate }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
@@ -77,6 +77,7 @@ export function CreateTaskModal({ projectName, members, onClose, onCreate }) {
       const payload = {
         title: title.trim(),
         description: description.trim(),
+        sprint_num: activeSprintNum,
       };
       if (assigneeId) payload.assignee_id = Number(assigneeId);
       if (startDate) payload.start_date = startDate;
@@ -94,9 +95,12 @@ export function CreateTaskModal({ projectName, members, onClose, onCreate }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>Create issue · {projectName}</h3>
-          <button type="button" className="btn btn-subtle btn-sm" onClick={onClose}>
-            <X size={15} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h3>Create issue · {projectName}</h3>
+            <span className="lozenge lozenge-progress">Sprint {activeSprintNum}</span>
+          </div>
+          <button type="button" className="btn btn-subtle btn-xs" onClick={onClose}>
+            <X size={16} />
           </button>
         </div>
         <form onSubmit={submit}>

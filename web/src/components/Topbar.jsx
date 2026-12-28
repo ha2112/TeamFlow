@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Check, LogOut, Plus, Terminal, Video, Wifi, X } from 'lucide-react';
+import { Bell, Check, LogOut, Terminal, Video, Wifi, X } from 'lucide-react';
 import { avatarTone, formatShortDate, initialsOf } from '../lib/protocol';
 
 export default function Topbar({
@@ -10,7 +10,6 @@ export default function Topbar({
   activeCall,
   logOpen,
   logCount,
-  onOpenCreateTask,
   onPing,
   onRespondInvite,
   onJumpToCall,
@@ -46,19 +45,22 @@ export default function Topbar({
           <span>TeamFlow</span>
         </div>
 
-        <div className="topbar-divider" />
-
         {activeProject && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenCreateTask}>
-            <Plus size={16} />
-            Create
-          </button>
-        )}
-
-        {activeProject && (
-          <span style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {activeProject.name}
-          </span>
+          <>
+            <div className="topbar-divider" />
+            <span
+              style={{
+                fontSize: 15,
+                fontWeight: 600,
+                color: 'var(--ink-secondary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {activeProject.name}
+            </span>
+          </>
         )}
       </div>
 

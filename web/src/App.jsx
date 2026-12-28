@@ -41,6 +41,8 @@ export default function App() {
   const [invitations, setInvitations] = useState([]);
   const [membersByProject, setMembersByProject] = useState({});
   const [tasksByProject, setTasksByProject] = useState({});
+  const [sprintsByProject, setSprintsByProject] = useState({});
+  const [activeSprintByProject, setActiveSprintByProject] = useState({});
   const [chatByProject, setChatByProject] = useState({});
   const [commentsByTask, setCommentsByTask] = useState({});
   const [filesByTask, setFilesByTask] = useState({});
@@ -145,6 +147,12 @@ export default function App() {
     async (projectId) => {
       const res = await client.request('GET_TASKS', { project_id: projectId });
       setTasksByProject((prev) => ({ ...prev, [projectId]: res.tasks || [] }));
+      if (Array.isArray(res.sprints)) {
+        setSprintsByProject((prev) => ({ ...prev, [projectId]: res.sprints }));
+      }
+      if (res.active_sprint) {
+        setActiveSprintByProject((prev) => ({ ...prev, [projectId]: res.active_sprint }));
+      }
     },
     [client],
   );
@@ -297,6 +305,22 @@ export default function App() {
           });
           break;
         }
+        case 'SPRINT_COMPLETED': {
+          const pid = data.project_id;
+          if (!pid) break;
+          if (Array.isArray(data.sprints)) {
+            setSprintsByProject((prev) => ({ ...prev, [pid]: data.sprints }));
+          }
+          if (data.active_sprint) {
+            setActiveSprintByProject((prev) => ({ ...prev, [pid]: data.active_sprint }));
+          }
+          loadProjectTasks(pid).catch(() => {});
+          notify(
+            `Sprint ${data.completed_sprint} completed → Sprint ${data.active_sprint} active (${data.carried_over_count} carried over)`,
+            'info',
+          );
+          break;
+        }
         case 'CHAT_MESSAGE_CREATED': {
           const pid = data.project_id;
           const msg = data.message;
@@ -434,7 +458,7 @@ export default function App() {
       unsubLog();
       unsubEvents();
     };
-  }, [client, rtc, loadProjects, loadInvitations, loadProjectBundle, loadProjectMembers, loadActiveCall, loadDmHistory, registerUsers, notify]);
+  }, [client, rtc, loadProjects, loadInvitations, loadProjectBundle, loadProjectMembers, loadProjectTasks, loadActiveCall, loadDmHistory, registerUsers, notify]);
 
   // Load project data whenever activeProjectId changes.
   useEffect(() => {
@@ -480,6 +504,8 @@ export default function App() {
     setInvitations([]);
     setMembersByProject({});
     setTasksByProject({});
+    setSprintsByProject({});
+    setActiveSprintByProject({});
     setChatByProject({});
     setCommentsByTask({});
     setFilesByTask({});
@@ -602,6 +628,25 @@ export default function App() {
         setConflictMsg(`Version conflict on TF-${task.task_id}: ${err.message}`);
       }
       throw err;
+    }
+  }
+
+  async function handleCompleteSprint() {
+    try {
+      const res = await client.request('COMPLETE_SPRINT', { project_id: activeProjectId });
+      if (Array.isArray(res.sprints)) {
+        setSprintsByProject((prev) => ({ ...prev, [activeProjectId]: res.sprints }));
+      }
+      if (res.active_sprint) {
+        setActiveSprintByProject((prev) => ({ ...prev, [activeProjectId]: res.active_sprint }));
+      }
+      await loadProjectTasks(activeProjectId);
+      notify(
+        `Sprint ${res.completed_sprint} completed! ${res.completed_count} Done stayed archived, ${res.carried_over_count} moved to Sprint ${res.active_sprint}.`,
+        'success',
+      );
+    } catch (err) {
+      notify(`[${err.code || 'ERROR'}] ${err.message}`, 'error');
     }
   }
 
@@ -758,6 +803,8 @@ export default function App() {
   );
   const currentMembers = activeProjectId ? membersByProject[activeProjectId] || [] : [];
   const currentTasks = activeProjectId ? tasksByProject[activeProjectId] || [] : [];
+  const currentSprints = activeProjectId ? sprintsByProject[activeProjectId] || [] : [];
+  const currentActiveSprint = activeProjectId ? activeSprintByProject[activeProjectId] || 1 : 1;
   const currentChat = activeProjectId ? chatByProject[activeProjectId] || [] : [];
   const currentCall = activeProjectId ? activeCallByProject[activeProjectId] || null : null;
   const selectedTask = useMemo(
@@ -814,7 +861,6 @@ export default function App() {
             activeCall={currentCall}
             logOpen={logOpen}
             logCount={logs.length}
-            onOpenCreateTask={() => setShowCreateTask(true)}
             onPing={handlePing}
             onRespondInvite={handleRespondInvite}
             onJumpToCall={() => setActiveView('call')}
@@ -868,6 +914,8 @@ export default function App() {
                 <BoardView
                   project={activeProject}
                   tasks={currentTasks}
+                  sprints={currentSprints}
+                  activeSprintNum={currentActiveSprint}
                   members={currentMembers}
                   selectedTaskId={selectedTaskId}
                   conflictMsg={conflictMsg}
@@ -876,6 +924,7 @@ export default function App() {
                   onOpenCreateTask={() => setShowCreateTask(true)}
                   onSelectTask={handleSelectTask}
                   onMoveStatus={(task, status) => handleMoveStatus(task, status).catch(() => {})}
+                  onCompleteSprint={handleCompleteSprint}
                 />
               ) : activeView === 'gantt' ? (
                 <GanttView
@@ -951,6 +1000,7 @@ export default function App() {
           {showCreateTask && activeProject && (
             <CreateTaskModal
               projectName={activeProject.name}
+              activeSprintNum={currentActiveSprint}
               members={currentMembers}
               onClose={() => setShowCreateTask(false)}
               onCreate={handleCreateTask}

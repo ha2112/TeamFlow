@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { TASK_STATUSES, avatarTone, formatBytes, formatShortDate, initialsOf } from '../lib/protocol';
+import { TASK_STATUSES, avatarTone, formatBytes, formatShortDate, initialsOf, statusMeta } from '../lib/protocol';
 import { downloadFileFromServer, uploadFileToTask } from '../lib/fileTransfer';
 
 export default function TaskDrawer({
@@ -163,21 +163,21 @@ export default function TaskDrawer({
     <div className="drawer-backdrop" onClick={onClose}>
       <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span className="mono" style={{ fontWeight: 700, fontSize: 15, color: 'var(--blue)' }}>
               TF-{task.task_id}
             </span>
-            <span className="version-pill">version {task.version}</span>
+            <span className="lozenge lozenge-member">Sprint {task.sprint_num || 1}</span>
+            <span className="version-pill">v{task.version}</span>
             <select
-              className="select select-sm"
-              style={{ width: 155 }}
+              className={`status-select status-tone-${statusMeta(task.status).tone}`}
               value={task.status}
               disabled={statusBusy}
               onChange={(e) => changeStatus(e.target.value)}
             >
               {TASK_STATUSES.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.label}
+                  {s.short}
                 </option>
               ))}
             </select>

@@ -5,6 +5,8 @@ import { statusMeta } from '../lib/protocol';
 const BAR_CLASS = {
   NOT_STARTED: 'gantt-bar-todo',
   IN_PROGRESS: 'gantt-bar-progress',
+  IN_REVIEW: 'gantt-bar-review',
+  PASSED: 'gantt-bar-passed',
   COMPLETED: 'gantt-bar-done',
 };
 
@@ -62,12 +64,14 @@ export default function GanttView({ project, tasks, onRefresh, onOpenCreateTask,
           <div className="toolbar-group">
             <span className="lozenge lozenge-todo">To Do</span>
             <span className="lozenge lozenge-progress">In Progress</span>
+            <span className="lozenge lozenge-review">Review</span>
+            <span className="lozenge lozenge-passed">Passed</span>
             <span className="lozenge lozenge-done">Done</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
-              <RefreshCw size={13} /> Refresh
+              <RefreshCw size={15} /> Refresh
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenCreateTask}>
-              <Plus size={14} /> Create issue
+              <Plus size={16} /> Create issue
             </button>
           </div>
         </div>
