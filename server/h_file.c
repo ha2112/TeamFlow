@@ -388,6 +388,8 @@ void h_upload_file(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld requested upload#%lld for task#%lld (%lld bytes)",
+             r->c->id, req_user(r), upload_id, task_id, size);
     char exp_str[TF_TIMESTAMP_LEN + 1];
     format_utc(exp, exp_str);
 
@@ -807,6 +809,8 @@ void h_finish_upload(Req *r)
         return;
     }
     long long file_id = db_last_id();
+    log_line("conn#%lu upload#%lld completed -> file#%lld on task#%lld (%lld bytes, sha256=%.12s...)",
+             r->c->id, upload_id, file_id, task_id, declared_size, sha_hex);
 
     pthread_mutex_lock(&transfer_mutex);
     u->in_use = 0;
@@ -873,6 +877,7 @@ void h_cancel_upload(Req *r)
     }
     pthread_mutex_unlock(&transfer_mutex);
 
+    log_line("conn#%lu upload#%lld cancelled", r->c->id, upload_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "upload_id", (double)upload_id);
     cJSON_AddStringToObject(out, "status", "CANCELLED");
@@ -952,6 +957,8 @@ void h_download_file(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld requested download#%lld for file#%lld (%lld bytes)",
+             r->c->id, req_user(r), download_id, file_id, size_bytes);
     char exp_str[TF_TIMESTAMP_LEN + 1];
     format_utc(exp, exp_str);
 
@@ -1192,6 +1199,7 @@ void h_read_file(Req *r)
 
     if (ok)
     {
+        log_line("conn#%lu download#%lld completed (%lld bytes)", r->c->id, download_id, size_bytes);
         cJSON *ev = cJSON_CreateObject();
         cJSON_AddStringToObject(ev, TF_F_KIND, TF_KIND_EVENT);
         cJSON_AddStringToObject(ev, TF_F_TYPE, TF_EV_DOWNLOAD_COMPLETE);

@@ -4,6 +4,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 int require_member(Req *r, long long project_id)
@@ -158,6 +159,7 @@ void h_create_project(Req *r)
         req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
         return;
     }
+    log_line("conn#%lu user %lld created project#%lld", r->c->id, req_user(r), project_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "project_id", (double)project_id);
     req_ok(r, out);
@@ -221,6 +223,8 @@ void h_invite_member(Req *r)
         return;
     }
     long long invitation_id = db_last_id();
+    log_line("conn#%lu user %lld invited user %lld to project#%lld (invite#%lld)",
+             r->c->id, req_user(r), invitee, project_id, invitation_id);
 
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "invitation_id", (double)invitation_id);
@@ -320,6 +324,8 @@ void h_respond_invite(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld %s invite#%lld for project#%lld",
+             r->c->id, invitee, status, invitation_id, project_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "project_id", (double)project_id);
     cJSON_AddStringToObject(out, "status", status);

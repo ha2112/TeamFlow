@@ -3,6 +3,7 @@
 
 #include "db.h"
 #include "handlers.h"
+#include "log.h"
 #include "protocol.h"
 
 #define TASK_COLUMNS \
@@ -103,6 +104,7 @@ void h_create_task(Req *r)
     if (task == NULL)
         return;
 
+    log_line("conn#%lu user %lld created task#%lld in project#%lld", r->c->id, req_user(r), task_id, project_id);
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "task_id", (double)task_id);
     cJSON_AddNumberToObject(out, "version", 1);
@@ -217,6 +219,8 @@ void h_update_task(Req *r)
     if (task == NULL)
         return;
 
+    log_line("conn#%lu user %lld updated task#%lld in project#%lld -> v%lld",
+             r->c->id, req_user(r), task_id, project_id, json_long(task, "version"));
     cJSON *out = cJSON_CreateObject();
     cJSON_AddItemToObject(out, "task", cJSON_Duplicate(task, 1));
     req_ok(r, out);
@@ -256,6 +260,8 @@ void h_set_task_status(Req *r)
         return;
     }
 
+    log_line("conn#%lu user %lld set task#%lld status=%s -> v%lld",
+             r->c->id, req_user(r), task_id, status, expected + 1);
     // Same payload for RES and EVENT, as on design slide 18 (EVENT adds project_id).
     cJSON *out = cJSON_CreateObject();
     cJSON_AddNumberToObject(out, "task_id", (double)task_id);
@@ -301,7 +307,28 @@ void h_get_task(Req *r)
         cJSON_Delete(task);
         return;
     }
+    sqlite3_stmt *fst = db_prepare(
+        "SELECT f.id, f.task_id, f.name, f.size_bytes, f.sha256, f.uploader_id, u.username, f.created_at "
+        "FROM files f JOIN users u ON u.id = f.uploader_id WHERE f.task_id = ? ORDER BY f.id ASC",
+        "i", task_id);
+    cJSON *files = cJSON_CreateArray();
+    while (fst && sqlite3_step(fst) == SQLITE_ROW)
+    {
+        cJSON *f = cJSON_CreateObject();
+        cJSON_AddNumberToObject(f, "file_id", (double)sqlite3_column_int64(fst, 0));
+        cJSON_AddNumberToObject(f, "task_id", (double)sqlite3_column_int64(fst, 1));
+        cJSON_AddStringToObject(f, "name", COL_TEXT(fst, 2));
+        cJSON_AddNumberToObject(f, "size_bytes", (double)sqlite3_column_int64(fst, 3));
+        cJSON_AddStringToObject(f, "hash", COL_TEXT(fst, 4));
+        cJSON_AddNumberToObject(f, "uploader_id", (double)sqlite3_column_int64(fst, 5));
+        cJSON_AddStringToObject(f, "uploader", COL_TEXT(fst, 6));
+        cJSON_AddStringToObject(f, "created_at", COL_TEXT(fst, 7));
+        cJSON_AddItemToArray(files, f);
+    }
+    sqlite3_finalize(fst);
+
     cJSON *out = cJSON_CreateObject();
     cJSON_AddItemToObject(out, "task", task);
+    cJSON_AddItemToObject(out, "files", files);
     req_ok(r, out);
 }
