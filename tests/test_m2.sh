@@ -54,23 +54,19 @@ check "unknown user -> INVALID_CREDENTIALS" has setup '"id":9,"status":"ERROR","
 check "passwords stored as PBKDF2 hashes" [ "$(sql "SELECT COUNT(*) FROM users WHERE password_hash LIKE 'pbkdf2_sha256\$100000\$%'")" -eq 3 ]
 
 # ---- 2. Three clients at once ---------------------------------------------------------
-OP1=11111111-1111-4111-8111-000000000001
-cat > "$W/alice.in" <<EOF
+cat > "$W/alice.in" <<'EOF'
 !sleep 200
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":2,"type":"CREATE_PROJECT","data":{"name":"TeamFlow demo","operation_id":"$OP1"}}
-{"kind":"REQ","id":3,"type":"CREATE_PROJECT","data":{"name":"TeamFlow demo","operation_id":"$OP1"}}
-{"kind":"REQ","id":4,"type":"CREATE_PROJECT","data":{"name":"Another name","operation_id":"$OP1"}}
-{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"11111111-1111-4111-8111-000000000002"}}
-{"kind":"REQ","id":6,"type":"CREATE_PROJECT","data":{"name":"No operation id"}}
+{"kind":"REQ","id":2,"type":"CREATE_PROJECT","data":{"name":"TeamFlow demo"}}
+{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
 !sleep 1500
-{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"start_date":"2026-12-01","due_date":"2026-12-10","operation_id":"11111111-1111-4111-8111-000000000003"}}
-{"kind":"REQ","id":8,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad assignee","assignee_id":3,"operation_id":"11111111-1111-4111-8111-000000000004"}}
-{"kind":"REQ","id":9,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad dates","start_date":"2026-12-10","due_date":"2026-12-01","operation_id":"11111111-1111-4111-8111-000000000005"}}
-{"kind":"REQ","id":10,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad date","due_date":"2026-02-30","operation_id":"11111111-1111-4111-8111-000000000006"}}
+{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"start_date":"2026-12-01","due_date":"2026-12-10"}}
+{"kind":"REQ","id":8,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad assignee","assignee_id":3}}
+{"kind":"REQ","id":9,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad dates","start_date":"2026-12-10","due_date":"2026-12-01"}}
+{"kind":"REQ","id":10,"type":"CREATE_TASK","data":{"project_id":1,"title":"Bad date","due_date":"2026-02-30"}}
 !sleep 1500
-{"kind":"REQ","id":11,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":2,"patch":{"title":"Write protocol spec"},"operation_id":"11111111-1111-4111-8111-000000000007"}}
-{"kind":"REQ","id":12,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":3,"patch":{"status":"COMPLETED"},"operation_id":"11111111-1111-4111-8111-000000000008"}}
+{"kind":"REQ","id":11,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":2,"patch":{"title":"Write protocol spec"}}}
+{"kind":"REQ","id":12,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":3,"patch":{"status":"COMPLETED"}}}
 {"kind":"REQ","id":13,"type":"GET_TASKS","data":{"project_id":1}}
 {"kind":"REQ","id":14,"type":"GET_PROJECT_MEMBERS","data":{"project_id":1}}
 {"kind":"REQ","id":15,"type":"LOGOUT","data":{}}
@@ -80,22 +76,22 @@ cat > "$W/bob.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
 !sleep 1000
 {"kind":"REQ","id":2,"type":"LIST_INVITATIONS","data":{"status":"PENDING"}}
-{"kind":"REQ","id":3,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"22222222-2222-4222-8222-000000000001"}}
-{"kind":"REQ","id":4,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":false,"operation_id":"22222222-2222-4222-8222-000000000002"}}
+{"kind":"REQ","id":3,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}
+{"kind":"REQ","id":4,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":false}}
 !sleep 1500
-{"kind":"REQ","id":5,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000003"}}
-{"kind":"REQ","id":6,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000004"}}
-{"kind":"REQ","id":7,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"DONE","expected_version":2,"operation_id":"22222222-2222-4222-8222-000000000005"}}
+{"kind":"REQ","id":5,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1}}
+{"kind":"REQ","id":6,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":1}}
+{"kind":"REQ","id":7,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"DONE","expected_version":2}}
 {"kind":"REQ","id":8,"type":"LIST_PROJECTS","data":{}}
 EOF
 cat > "$W/carol.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}
 !sleep 2000
-{"kind":"REQ","id":2,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":3,"operation_id":"33333333-3333-4333-8333-000000000001"}}
+{"kind":"REQ","id":2,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":3}}
 {"kind":"REQ","id":3,"type":"GET_TASKS","data":{"project_id":1}}
 {"kind":"REQ","id":4,"type":"GET_TASK","data":{"task_id":1}}
-{"kind":"REQ","id":5,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":2,"operation_id":"33333333-3333-4333-8333-000000000002"}}
-{"kind":"REQ","id":6,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"33333333-3333-4333-8333-000000000003"}}
+{"kind":"REQ","id":5,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"COMPLETED","expected_version":2}}
+{"kind":"REQ","id":6,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}
 {"kind":"REQ","id":7,"type":"GET_PROJECT","data":{"project_id":99}}
 {"kind":"REQ","id":8,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}
 EOF
@@ -108,11 +104,6 @@ wait $B $C
 
 # Projects and invitations
 check "create project -> project_id 1" has alice '"id":2,"status":"OK","data":{"project_id":1}'
-check "same operation_id again -> same result, one project" sh -c "
-    grep -qF '\"id\":3,\"status\":\"OK\",\"data\":{\"project_id\":1}' '$W/alice.out' &&
-    [ \"\$(sqlite3 '$DB' 'SELECT COUNT(*) FROM projects')\" -eq 1 ]"
-check "same operation_id, other payload -> IDEMPOTENCY_CONFLICT" has alice '"id":4,"status":"ERROR","error":{"code":"IDEMPOTENCY_CONFLICT"'
-check "mutation without operation_id -> INVALID_REQUEST" has alice '"id":6,"status":"ERROR","error":{"code":"INVALID_REQUEST"'
 check "invite -> invitation_id 1 PENDING" has alice '"id":5,"status":"OK","data":{"invitation_id":1,"status":"PENDING"}'
 check "bob receives INVITATION_CREATED" has bob '{"kind":"EVENT","type":"INVITATION_CREATED","data":{"invitation_id":1,"project_id":1'
 check "bob lists his pending invitation" has bob '"id":2,"status":"OK","data":{"invitations":[{"invitation_id":1'
@@ -177,7 +168,6 @@ check "client: project name with spaces" has client '"name":"Client test project
 check "client: newtask with dates" has client 'CREATE_TASK #4 OK {"task_id":2,"version":1}'
 check "client: status uses cached version 1" has client '"expected_version":1,"status":"COMPLETED"'
 check "client: edit uses cached version 2" sh -c "grep -qF 'UPDATE_TASK #6 OK' '$W/client.out' && grep -qF '\"title\":\"Try the client again\"' '$W/client.out'"
-check "client: operation_id is a UUID v4" grep -qE '"operation_id":"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"' "$W/client.out"
 
 [ $fail -eq 0 ] && echo "ALL PASS" || echo "FAILED"
 exit $fail

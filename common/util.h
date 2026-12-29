@@ -1,4 +1,4 @@
-// Shared helpers: strict Base64, SHA-256, random hex tokens, UUID v4.
+// Shared helpers: strict Base64, SHA-256, random hex tokens.
 #ifndef TF_UTIL_H
 #define TF_UTIL_H
 
@@ -19,8 +19,5 @@ void tf_bytes_to_hex(const unsigned char *in, size_t n, char *out);
 
 // Writes nbytes cryptographically random bytes as 2*nbytes hex chars + NUL. Returns 0 or -1.
 int tf_random_hex(size_t nbytes, char *out);
-
-// Generates a random UUID v4 string (36 chars + NUL). Returns 0 or -1.
-int tf_uuid_v4(char out[37]);
 
 #endif

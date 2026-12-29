@@ -34,8 +34,6 @@ expect fail "duplicate username" \
     "INSERT INTO users VALUES (4,'alice','h','$T');"
 expect fail "unknown invitation status" \
     "INSERT INTO invitations(project_id,inviter_id,invitee_id,status,created_at) VALUES (1,1,3,'MAYBE','$T');"
-expect fail "duplicate operation_id" \
-    "INSERT INTO operations VALUES ('u1',1,'SEND_CHAT','x','{}','$T'); INSERT INTO operations VALUES ('u1',1,'SEND_CHAT','x','{}','$T');"
 expect fail "file over 10 MiB" \
     "INSERT INTO tasks(id,project_id,title,created_at) VALUES (9,1,'t','$T'); INSERT INTO files(task_id,name,size_bytes,sha256,uploader_id,storage_path,created_at) VALUES (9,'a',10485761,'h',1,'p','$T');"
 expect ok   "direct message between two users" \

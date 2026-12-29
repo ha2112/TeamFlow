@@ -22,11 +22,6 @@ typedef struct
     const char *type;
     const cJSON *data;
 
-    // Idempotent mutations (design slides 19, 30)
-    const char *op_id;     // data.operation_id, or NULL
-    char payload_hash[65]; // SHA-256 of type + data
-    int replayed;          // result came from the operations table
-
     int in_tx; // the db lock is held and a transaction is open
 
     long long user_override; // effective user_id for bound file sockets (e.g. FINISH_UPLOAD)
@@ -50,8 +45,7 @@ int req_error(Req *r, const char *code, const char *fmt, ...);
 // Queues an EVENT {kind,type,data}; takes ownership of data and copies users.
 void req_push(Req *r, const char *type, cJSON *data, const long long *users, int n);
 
-// Takes the db lock and opens a transaction. For a mutation with operation_id, a stored
-// result is replayed instead. Returns 1 when the handler must stop (replay or error).
+// Takes the db lock and opens a transaction. Returns 1 on error.
 int req_begin(Req *r);
 
 // Field readers. Each returns 0 if the optional field is absent, 1 if read, -1 after setting
@@ -62,12 +56,11 @@ int req_nonneg(Req *r, const char *key, int required, long long *out); // non-ne
 int req_date(Req *r, const char *key, const char **out);               // "YYYY-MM-DD"; JSON null -> NULL
 
 int valid_date(const char *s);
-int valid_uuid(const char *s);
 size_t utf8_chars(const char *s);
 
 // Ends the transaction (commit, or rollback on error) and releases the lock.
 void req_end(Req *r);
-// Rolls back an open read/pre-check transaction without recording an operation_id.
+// Rolls back an open read/pre-check transaction and releases the lock.
 void req_abort(Req *r);
 
 #endif

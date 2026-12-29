@@ -101,26 +101,22 @@ assert carol.rpc("REGISTER", {"username": "carol", "password": "carolpass1"})["s
 assert alice.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
 assert bob.rpc("LOGIN", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
 assert carol.rpc("LOGIN", {"username": "carol", "password": "carolpass1"})["status"] == "OK"
-assert alice.rpc("CREATE_PROJECT", {"name": "Calls", "operation_id": "a0000000-0000-4000-8000-000000000001"})["status"] == "OK"
-assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2, "operation_id": "a0000000-0000-4000-8000-000000000002"})["status"] == "OK"
-assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True, "operation_id": "a0000000-0000-4000-8000-000000000003"})["status"] == "OK"
+assert alice.rpc("CREATE_PROJECT", {"name": "Calls"})["status"] == "OK"
+assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2})["status"] == "OK"
+assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True})["status"] == "OK"
 
 r0 = alice.rpc("GET_ACTIVE_CALL", {"project_id": 1})
 ok("GET_ACTIVE_CALL before call -> null", r0["status"] == "OK" and r0["data"]["call"] is None)
 
-op_call = "a0000000-0000-4000-8000-000000000004"
-rc1 = alice.rpc("CREATE_CALL", {"project_id": 1, "operation_id": op_call})
-rc1_dup = alice.rpc("CREATE_CALL", {"project_id": 1, "operation_id": op_call})
+rc1 = alice.rpc("CREATE_CALL", {"project_id": 1})
 cid = rc1["data"]["call_id"]
 alice_pc = rc1["data"]["pc_id"]
 ev_start = bob.wait_event("CALL_STARTED")
 ok("CREATE_CALL -> active call + pc_id + ice_servers + CALL_STARTED push",
    rc1["status"] == "OK" and cid == 1 and alice_pc and len(rc1["data"]["ice_servers"]) >= 1
    and ev_start is not None and ev_start["data"]["call_id"] == 1)
-ok("CREATE_CALL duplicate operation_id -> cached result",
-   rc1_dup["status"] == "OK" and rc1_dup["data"]["call_id"] == 1 and rc1_dup["data"]["pc_id"] == alice_pc)
 
-rc_second = alice.rpc("CREATE_CALL", {"project_id": 1, "operation_id": "a0000000-0000-4000-8000-000000000005"})
+rc_second = alice.rpc("CREATE_CALL", {"project_id": 1})
 ok("second active CREATE_CALL in same project -> INVALID_REQUEST",
    rc_second["status"] == "ERROR" and rc_second["error"]["code"] == "INVALID_REQUEST")
 
@@ -313,7 +309,7 @@ class Peer:
 
 a = Peer()
 assert a.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
-r1 = a.rpc("CREATE_CALL", {"project_id": 1, "operation_id": "b0000000-0000-4000-8000-000000000001"})
+r1 = a.rpc("CREATE_CALL", {"project_id": 1})
 ok1 = r1["status"] == "OK" and r1["data"]["sfu_room_id"].isdigit()
 r2 = a.rpc("END_CALL", {"call_id": r1["data"]["call_id"]}) if ok1 else {}
 time.sleep(0.2)
@@ -324,7 +320,7 @@ ok2 = ok1 and r2.get("status") == "OK" and '"request": "create"' in txt and '"re
 # Kill Janus mock -> CREATE_CALL must fail with SFU_UNAVAILABLE (no false success)
 os.kill(jpid, signal.SIGTERM)
 time.sleep(0.2)
-r3 = a.rpc("CREATE_CALL", {"project_id": 1, "operation_id": "b0000000-0000-4000-8000-000000000002"})
+r3 = a.rpc("CREATE_CALL", {"project_id": 1})
 ok3 = r3["status"] == "ERROR" and r3["error"]["code"] == "SFU_UNAVAILABLE"
 r4 = a.rpc("GET_ACTIVE_CALL", {"project_id": 1})
 ok4 = r4["status"] == "OK" and r4["data"]["call"] is None

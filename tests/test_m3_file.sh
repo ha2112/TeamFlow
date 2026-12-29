@@ -86,21 +86,12 @@ assert c.rpc("REGISTER", {"username": "carol", "password": "carolpass1"})["statu
 assert a.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
 assert b.rpc("LOGIN", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
 
-assert a.rpc("CREATE_PROJECT", {
-    "name": "Alpha", "operation_id": "50000000-0000-4000-8000-000000000001"
-})["status"] == "OK"
-ri = a.rpc("INVITE_MEMBER", {
-    "project_id": 1, "user_id": 2, "operation_id": "50000000-0000-4000-8000-000000000002"
-})
+assert a.rpc("CREATE_PROJECT", {"name": "Alpha"})["status"] == "OK"
+ri = a.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2})
 assert ri["status"] == "OK"
 inv_id = ri["data"]["invitation_id"]
-assert b.rpc("RESPOND_INVITE", {
-    "invitation_id": inv_id, "accept": True, "operation_id": "50000000-0000-4000-8000-000000000003"
-})["status"] == "OK"
-assert a.rpc("CREATE_TASK", {
-    "project_id": 1, "title": "Attach files",
-    "operation_id": "50000000-0000-4000-8000-000000000004"
-})["status"] == "OK"
+assert b.rpc("RESPOND_INVITE", {"invitation_id": inv_id, "accept": True})["status"] == "OK"
+assert a.rpc("CREATE_TASK", {"project_id": 1, "title": "Attach files"})["status"] == "OK"
 a.close(); b.close(); c.close()
 PY
 
@@ -253,15 +244,13 @@ assert r["status"] == "OK"
 
 # 1. File > 10 MiB -> FILE_TOO_LARGE
 r = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "huge.bin", "size": 10 * 1024 * 1024 + 1,
-    "operation_id": "60000000-0000-4000-8000-000000000001"
+    "task_id": 1, "file_name": "huge.bin", "size": 10 * 1024 * 1024 + 1
 })
 ok("upload >10 MiB -> FILE_TOO_LARGE", r["status"] == "ERROR" and r["error"]["code"] == "FILE_TOO_LARGE")
 
-# 2. Path traversal filename "../../evil.txt" + wrong chunk index + invalid base64 + incomplete finish + finish retry
+# 2. Path traversal filename "../../evil.txt" + wrong chunk index + invalid base64 + incomplete finish
 r = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "../../evil.txt", "size": 5,
-    "operation_id": "60000000-0000-4000-8000-000000000002"
+    "task_id": 1, "file_name": "../../evil.txt", "size": 5
 })
 assert r["status"] == "OK"
 uid, tok = r["data"]["upload_id"], r["data"]["transfer_token"]
@@ -284,21 +273,20 @@ r_bad_b64 = fs.rpc("FILE_CHUNK", {"upload_id": uid, "index": 0, "content_b64": "
 ok("invalid base64 -> INVALID_CHUNK", r_bad_b64["status"] == "ERROR" and r_bad_b64["error"]["code"] == "INVALID_CHUNK")
 
 # Finish before sending all bytes -> UPLOAD_INCOMPLETE
-r_inc = fs.rpc("FINISH_UPLOAD", {"upload_id": uid, "operation_id": "60000000-0000-4000-8000-000000000003"})
+r_inc = fs.rpc("FINISH_UPLOAD", {"upload_id": uid})
 ok("FINISH_UPLOAD with 0/5 bytes -> UPLOAD_INCOMPLETE", r_inc["status"] == "ERROR" and r_inc["error"]["code"] == "UPLOAD_INCOMPLETE")
 
 # Send valid chunk 0 ("hello") and finish
 r_ch = fs.rpc("FILE_CHUNK", {"upload_id": uid, "index": 0, "content_b64": "aGVsbG8="})
 assert r_ch["status"] == "OK" and r_ch["data"]["next_index"] == 1
-fin_op = "60000000-0000-4000-8000-000000000004"
-r_fin = fs.rpc("FINISH_UPLOAD", {"upload_id": uid, "operation_id": fin_op})
+r_fin = fs.rpc("FINISH_UPLOAD", {"upload_id": uid})
 assert r_fin["status"] == "OK"
 evil_fid = r_fin["data"]["file_id"]
 
-# Retry FINISH_UPLOAD on main socket with same operation_id -> cached result
-r_retry = alice.rpc("FINISH_UPLOAD", {"upload_id": uid, "operation_id": fin_op})
-ok("FINISH_UPLOAD retry on main socket -> same cached file_id",
-   r_retry["status"] == "OK" and r_retry["data"]["file_id"] == evil_fid and r_retry["data"]["hash"] == r_fin["data"]["hash"])
+# Second FINISH_UPLOAD on already-finished upload -> INVALID_REQUEST
+r_dup = alice.rpc("FINISH_UPLOAD", {"upload_id": uid})
+ok("second FINISH_UPLOAD on completed upload -> INVALID_REQUEST",
+   r_dup["status"] == "ERROR" and r_dup["error"]["code"] == "INVALID_REQUEST")
 
 # Check storage_path never uses "../" and no evil.txt escaped storage
 con = sqlite3.connect(db_path)
@@ -314,8 +302,7 @@ fs.close()
 
 # 3. CANCEL_UPLOAD removes temporary .part file
 r = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "cancel.bin", "size": 100,
-    "operation_id": "60000000-0000-4000-8000-000000000005"
+    "task_id": 1, "file_name": "cancel.bin", "size": 100
 })
 uid_c, tok_c = r["data"]["upload_id"], r["data"]["transfer_token"]
 fs2 = Peer()
@@ -328,8 +315,7 @@ ok("CANCEL_UPLOAD succeeds and removes temporary file", rc["status"] == "OK" and
 
 # 4. Chunk exceeding declared size -> FILE_TOO_LARGE + cleans temp file
 r = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "over.bin", "size": 3,
-    "operation_id": "60000000-0000-4000-8000-000000000006"
+    "task_id": 1, "file_name": "over.bin", "size": 3
 })
 uid_o, tok_o = r["data"]["upload_id"], r["data"]["transfer_token"]
 fs3 = Peer()
@@ -347,8 +333,7 @@ ok("GET_TRANSFER_STATUS returns COMPLETED + file_id",
 
 # 6. LOGOUT revokes pending upload & download grants -> TRANSFER_EXPIRED
 r_u = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "revoked.bin", "size": 5,
-    "operation_id": "60000000-0000-4000-8000-000000000007"
+    "task_id": 1, "file_name": "revoked.bin", "size": 5
 })
 r_d = alice.rpc("DOWNLOAD_FILE", {"file_id": evil_fid})
 assert alice.rpc("LOGOUT", {})["status"] == "OK"
@@ -366,8 +351,7 @@ alice.close()
 carol = Peer()
 assert carol.rpc("LOGIN", {"username": "carol", "password": "carolpass1"})["status"] == "OK"
 rc_up = carol.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "x.txt", "size": 1,
-    "operation_id": "60000000-0000-4000-8000-000000000008"
+    "task_id": 1, "file_name": "x.txt", "size": 1
 })
 rc_dl = carol.rpc("DOWNLOAD_FILE", {"file_id": evil_fid})
 carol.close()
@@ -418,8 +402,7 @@ class Peer:
 a = Peer()
 assert a.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
 ru = a.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "exp.bin", "size": 5,
-    "operation_id": "70000000-0000-4000-8000-000000000001"
+    "task_id": 1, "file_name": "exp.bin", "size": 5
 })
 rd = a.rpc("DOWNLOAD_FILE", {"file_id": fid})
 assert ru["status"] == "OK" and rd["status"] == "OK"

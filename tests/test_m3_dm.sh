@@ -1,6 +1,6 @@
 #!/bin/sh
 # M3 1-to-1 Direct Message tests: SEND_DM, GET_DM_HISTORY (after_message_id), DM_RECEIVED,
-# operation_id dedup/conflict, self-DM / unknown user, strict privacy isolation, and CLI.
+# self-DM / unknown user, strict privacy isolation, and CLI.
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
 W=$(mktemp -d)
@@ -29,26 +29,23 @@ cat > "$W/seed.in" <<'EOF'
 {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"bob","password":"bobpass12"}}
 {"kind":"REQ","id":3,"type":"REGISTER","data":{"username":"carol","password":"carolpass1"}}
 {"kind":"REQ","id":4,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":5,"type":"CREATE_PROJECT","data":{"name":"Shared Proj","operation_id":"10000000-0000-4000-8000-000000000001"}}
-{"kind":"REQ","id":6,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"10000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":7,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":3,"operation_id":"10000000-0000-4000-8000-000000000003"}}
+{"kind":"REQ","id":5,"type":"CREATE_PROJECT","data":{"name":"Shared Proj"}}
+{"kind":"REQ","id":6,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
+{"kind":"REQ","id":7,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":3}}
 EOF
 "$ROOT/tools/rawclient" -p "$PORT" -t 300 < "$W/seed.in" > "$W/seed.out" 2>&1
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000004"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/bjoin.out" 2>&1
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":2,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000005"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":2,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/cjoin.out" 2>&1
 
-OP_DM=81000000-0000-4000-8000-000000000001
-cat > "$W/alice.in" <<EOF
+cat > "$W/alice.in" <<'EOF'
 !sleep 200
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":2,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private DM to Bob","operation_id":"$OP_DM"}}
-{"kind":"REQ","id":3,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private DM to Bob","operation_id":"$OP_DM"}}
-{"kind":"REQ","id":4,"type":"SEND_DM","data":{"recipient_id":2,"text":"Changed DM text","operation_id":"$OP_DM"}}
-{"kind":"REQ","id":5,"type":"SEND_DM","data":{"recipient_id":1,"text":"Talk to myself","operation_id":"81000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":6,"type":"SEND_DM","data":{"recipient_id":99,"text":"Missing user","operation_id":"81000000-0000-4000-8000-000000000003"}}
-{"kind":"REQ","id":7,"type":"SEND_DM","data":{"recipient_id":2,"text":"","operation_id":"81000000-0000-4000-8000-000000000004"}}
+{"kind":"REQ","id":2,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private DM to Bob"}}
+{"kind":"REQ","id":5,"type":"SEND_DM","data":{"recipient_id":1,"text":"Talk to myself"}}
+{"kind":"REQ","id":6,"type":"SEND_DM","data":{"recipient_id":99,"text":"Missing user"}}
+{"kind":"REQ","id":7,"type":"SEND_DM","data":{"recipient_id":2,"text":""}}
 !sleep 700
 {"kind":"REQ","id":8,"type":"GET_DM_HISTORY","data":{"peer_id":2}}
 {"kind":"REQ","id":9,"type":"GET_DM_HISTORY","data":{"peer_id":2,"after_message_id":1}}
@@ -57,7 +54,7 @@ EOF
 cat > "$W/bob.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
 !sleep 500
-{"kind":"REQ","id":2,"type":"SEND_DM","data":{"recipient_id":1,"text":"Private reply to Alice","operation_id":"82000000-0000-4000-8000-000000000001"}}
+{"kind":"REQ","id":2,"type":"SEND_DM","data":{"recipient_id":1,"text":"Private reply to Alice"}}
 EOF
 
 cat > "$W/carol.in" <<'EOF'
@@ -75,10 +72,6 @@ C=$!
 wait $B $C
 
 check "SEND_DM -> message_id 1" has alice '"id":2,"status":"OK","data":{"message_id":1,'
-check "SEND_DM duplicate operation_id -> cached message_id 1, one DB row" sh -c "
-    grep -qF '\"id\":3,\"status\":\"OK\",\"data\":{\"message_id\":1,' '$W/alice.out' &&
-    [ \"\$(sqlite3 '$DB' 'SELECT COUNT(*) FROM direct_messages WHERE sender_id=1')\" -eq 1 ]"
-check "SEND_DM same operation_id different text -> IDEMPOTENCY_CONFLICT" has alice '"id":4,"status":"ERROR","error":{"code":"IDEMPOTENCY_CONFLICT"'
 check "SEND_DM to self -> INVALID_REQUEST" has alice '"id":5,"status":"ERROR","error":{"code":"INVALID_REQUEST"'
 check "SEND_DM to unknown user -> NOT_FOUND" has alice '"id":6,"status":"ERROR","error":{"code":"NOT_FOUND"'
 check "SEND_DM empty text -> INVALID_REQUEST" has alice '"id":7,"status":"ERROR","error":{"code":"INVALID_REQUEST"'

@@ -1,5 +1,5 @@
 -- TeamFlow SQLite schema. Source: "Network prog.pdf" slides 12-13 (data model),
--- 19 (version), 20 (limits), 30 (operation_id dedup).
+-- 19 (version), 20 (limits).
 -- Safe to run on every server start (IF NOT EXISTS). Foreign keys are off by default
 -- in SQLite: every connection must run this pragma.
 PRAGMA foreign_keys = ON;
@@ -114,16 +114,6 @@ CREATE TABLE IF NOT EXISTS call_sessions (
     sfu_room_id TEXT,                        -- depends on video decision D1
     status      TEXT    NOT NULL CHECK (status IN ('ACTIVE', 'ENDED')),
     created_at  TEXT    NOT NULL
-);
-
--- Mutation dedup: written in the same transaction as the mutation (slide 30).
-CREATE TABLE IF NOT EXISTS operations (
-    operation_id TEXT    PRIMARY KEY,        -- client UUID
-    user_id      INTEGER NOT NULL REFERENCES users(id),
-    type         TEXT    NOT NULL,           -- request type, e.g. SEND_CHAT
-    payload_hash TEXT    NOT NULL,           -- same id + different payload -> IDEMPOTENCY_CONFLICT
-    result_json  TEXT    NOT NULL,           -- cached RES data
-    created_at   TEXT    NOT NULL            -- pruned after 24 h
 );
 
 CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_num);

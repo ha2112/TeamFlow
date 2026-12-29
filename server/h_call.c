@@ -229,7 +229,7 @@ void h_create_call(Req *r)
     char room_id[64] = "";
     if (sfu_is_enabled())
     {
-        // Release DB lock without committing operations before external SFU network I/O (slide 28).
+        // Release DB lock before external SFU network I/O (slide 28).
         req_abort(r);
         if (sfu_create_room(project_id * 1000 + (long long)(time(NULL) % 1000), room_id) < 0)
         {

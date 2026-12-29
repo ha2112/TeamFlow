@@ -2,7 +2,7 @@
 // Each transfer opens its own dedicated WebSocket (/ws) -> bridge opens a fresh
 // separate TCP/TLS file socket to TeamFlow server, keeping the main socket unblocked.
 
-import { TF_CHUNK_RAW_MAX, TF_FILE_MAX, base64ToBytes, bytesToBase64, utf8ByteLength, uuidv4 } from './protocol';
+import { TF_CHUNK_RAW_MAX, TF_FILE_MAX, base64ToBytes, bytesToBase64, utf8ByteLength } from './protocol';
 import { sha256Hex } from './sha256';
 import { TeamFlowError } from './teamflowClient';
 
@@ -195,7 +195,6 @@ export async function uploadFileToTask(mainClient, taskId, file, { onProgress, s
     report({ phase: 'finalizing', sent: rawBytes.length, total: rawBytes.length, percent: 98, socket: label });
     const done = await fsock.request('FINISH_UPLOAD', {
       upload_id: uploadId,
-      operation_id: uuidv4(),
     });
 
     if (done.hash && done.hash !== localHash) {

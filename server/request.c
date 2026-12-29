@@ -50,7 +50,7 @@ void req_push(Req *r, const char *type, cJSON *data, const long long *users, int
     p->n = n;
 }
 
-// ---- Transaction + idempotency ----------------------------------------------
+// ---- Transaction ------------------------------------------------------------
 
 int req_begin(Req *r)
 {
@@ -62,62 +62,19 @@ int req_begin(Req *r)
         r->in_tx = 0;
         return req_error(r, TF_ERR_INTERNAL_ERROR, "storage error"), 1;
     }
-    if (r->op_id == NULL)
-        return 0;
-
-    // Results are kept 24 h (design slide 30).
-    char cutoff[TF_TIMESTAMP_LEN + 1];
-    db_time(cutoff, TF_OPERATION_TTL_SEC);
-    db_run("DELETE FROM operations WHERE created_at < ?", "s", cutoff);
-
-    sqlite3_stmt *st = db_prepare("SELECT user_id, type, payload_hash, result_json FROM operations "
-                                  "WHERE operation_id = ?", "s", r->op_id);
-    if (st == NULL)
-        return req_error(r, TF_ERR_INTERNAL_ERROR, "storage error"), 1;
-    int stop = 0;
-    if (sqlite3_step(st) == SQLITE_ROW)
-    {
-        stop = 1;
-        // Same id with another user, type or payload is not a retry (design slide 31).
-        if (sqlite3_column_int64(st, 0) != req_user(r) ||
-            strcmp((const char *)sqlite3_column_text(st, 1), r->type) != 0 ||
-            strcmp((const char *)sqlite3_column_text(st, 2), r->payload_hash) != 0)
-            req_error(r, TF_ERR_IDEMPOTENCY_CONFLICT, "operation_id was already used for another request");
-        else
-        {
-            req_ok(r, cJSON_Parse((const char *)sqlite3_column_text(st, 3)));
-            r->replayed = 1;
-            log_line("conn#%lu replayed operation %s", r->c->id, r->op_id);
-        }
-    }
-    sqlite3_finalize(st);
-    return stop;
+    return 0;
 }
 
 void req_end(Req *r)
 {
     if (!r->in_tx)
         return;
-    if (r->err_code || r->replayed)
+    if (r->err_code)
         db_exec("ROLLBACK");
-    else
+    else if (db_exec("COMMIT") < 0)
     {
-        int ok = 1;
-        if (r->op_id)
-        {
-            // Stored in the same transaction as the change it describes.
-            char now[TF_TIMESTAMP_LEN + 1];
-            db_time(now, 0);
-            char *result = cJSON_PrintUnformatted(r->res);
-            ok = db_run("INSERT INTO operations VALUES (?, ?, ?, ?, ?, ?)", "sissss", r->op_id, req_user(r),
-                        r->type, r->payload_hash, result, now) == 0;
-            cJSON_free(result);
-        }
-        if (!ok || db_exec("COMMIT") < 0)
-        {
-            db_exec("ROLLBACK");
-            req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
-        }
+        db_exec("ROLLBACK");
+        req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
     }
     r->in_tx = 0;
     db_unlock();
@@ -210,22 +167,5 @@ int req_date(Req *r, const char *key, const char **out)
     if (!cJSON_IsString(v) || !valid_date(v->valuestring))
         return req_error(r, TF_ERR_INVALID_REQUEST, "%s must be a date YYYY-MM-DD or null", key);
     *out = v->valuestring;
-    return 1;
-}
-
-int valid_uuid(const char *s)
-{
-    if (strlen(s) != 36)
-        return 0;
-    for (int i = 0; i < 36; i++)
-    {
-        if (i == 8 || i == 13 || i == 18 || i == 23)
-        {
-            if (s[i] != '-')
-                return 0;
-        }
-        else if (!isxdigit((unsigned char)s[i]))
-            return 0;
-    }
     return 1;
 }

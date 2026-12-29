@@ -1,7 +1,6 @@
 #include "dispatch.h"
 
 #include <math.h>
-#include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +9,6 @@
 #include "log.h"
 #include "protocol.h"
 #include "session.h"
-#include "util.h"
 
 // ---- Responses ------------------------------------------------------------
 
@@ -110,11 +108,10 @@ static int valid_id(const cJSON *id)
 
 #define NEED_LOGIN 1      // main socket, authenticated (design slide 33)
 #define GUEST_ONLY 2      // main socket, logged out (ASSUMPTION)
-#define NEED_OP 4         // mutation: operation_id required, deduplicated (slides 19, 30)
 #define FILE_BIND 8       // fresh unbound TCP socket for BIND_TRANSFER / BIND_DOWNLOAD (slide 17)
 #define FILE_UPLOAD 16    // bound upload file socket (slide 26)
 #define FILE_DOWNLOAD 32  // bound download file socket (slide 27)
-#define UPLOAD_OR_MAIN 64 // bound upload socket, or logged-in main socket for retry (slide 26)
+#define UPLOAD_OR_MAIN 64 // bound upload socket, or logged-in main socket (slide 26)
 
 static const struct
 {
@@ -129,32 +126,32 @@ static const struct
     {TF_REQ_LIST_PROJECTS, h_list_projects, NEED_LOGIN},
     {TF_REQ_GET_PROJECT, h_get_project, NEED_LOGIN},
     {TF_REQ_GET_PROJECT_MEMBERS, h_get_project_members, NEED_LOGIN},
-    {TF_REQ_CREATE_PROJECT, h_create_project, NEED_LOGIN | NEED_OP},
-    {TF_REQ_INVITE_MEMBER, h_invite_member, NEED_LOGIN | NEED_OP},
+    {TF_REQ_CREATE_PROJECT, h_create_project, NEED_LOGIN},
+    {TF_REQ_INVITE_MEMBER, h_invite_member, NEED_LOGIN},
     {TF_REQ_LIST_INVITATIONS, h_list_invitations, NEED_LOGIN},
-    {TF_REQ_RESPOND_INVITE, h_respond_invite, NEED_LOGIN | NEED_OP},
-    {TF_REQ_CREATE_TASK, h_create_task, NEED_LOGIN | NEED_OP},
-    {TF_REQ_UPDATE_TASK, h_update_task, NEED_LOGIN | NEED_OP},
-    {TF_REQ_SET_TASK_STATUS, h_set_task_status, NEED_LOGIN | NEED_OP},
+    {TF_REQ_RESPOND_INVITE, h_respond_invite, NEED_LOGIN},
+    {TF_REQ_CREATE_TASK, h_create_task, NEED_LOGIN},
+    {TF_REQ_UPDATE_TASK, h_update_task, NEED_LOGIN},
+    {TF_REQ_SET_TASK_STATUS, h_set_task_status, NEED_LOGIN},
     {TF_REQ_GET_TASKS, h_get_tasks, NEED_LOGIN},
     {TF_REQ_GET_TASK, h_get_task, NEED_LOGIN},
-    {TF_REQ_COMPLETE_SPRINT, h_complete_sprint, NEED_LOGIN | NEED_OP},
-    {TF_REQ_SEND_CHAT, h_send_chat, NEED_LOGIN | NEED_OP},
+    {TF_REQ_COMPLETE_SPRINT, h_complete_sprint, NEED_LOGIN},
+    {TF_REQ_SEND_CHAT, h_send_chat, NEED_LOGIN},
     {TF_REQ_GET_CHAT_HISTORY, h_get_chat_history, NEED_LOGIN},
-    {TF_REQ_ADD_COMMENT, h_add_comment, NEED_LOGIN | NEED_OP},
+    {TF_REQ_ADD_COMMENT, h_add_comment, NEED_LOGIN},
     {TF_REQ_GET_COMMENTS, h_get_comments, NEED_LOGIN},
-    {TF_REQ_SEND_DM, h_send_dm, NEED_LOGIN | NEED_OP},
+    {TF_REQ_SEND_DM, h_send_dm, NEED_LOGIN},
     {TF_REQ_GET_DM_HISTORY, h_get_dm_history, NEED_LOGIN},
-    {TF_REQ_UPLOAD_FILE, h_upload_file, NEED_LOGIN | NEED_OP},
+    {TF_REQ_UPLOAD_FILE, h_upload_file, NEED_LOGIN},
     {TF_REQ_GET_TRANSFER_STATUS, h_get_transfer_status, NEED_LOGIN},
     {TF_REQ_BIND_TRANSFER, h_bind_transfer, FILE_BIND},
     {TF_REQ_FILE_CHUNK, h_file_chunk, FILE_UPLOAD},
-    {TF_REQ_FINISH_UPLOAD, h_finish_upload, UPLOAD_OR_MAIN | NEED_OP},
+    {TF_REQ_FINISH_UPLOAD, h_finish_upload, UPLOAD_OR_MAIN},
     {TF_REQ_CANCEL_UPLOAD, h_cancel_upload, UPLOAD_OR_MAIN},
     {TF_REQ_DOWNLOAD_FILE, h_download_file, NEED_LOGIN},
     {TF_REQ_BIND_DOWNLOAD, h_bind_download, FILE_BIND},
     {TF_REQ_READ_FILE, h_read_file, FILE_DOWNLOAD},
-    {TF_REQ_CREATE_CALL, h_create_call, NEED_LOGIN | NEED_OP},
+    {TF_REQ_CREATE_CALL, h_create_call, NEED_LOGIN},
     {TF_REQ_JOIN_CALL, h_join_call, NEED_LOGIN},
     {TF_REQ_LEAVE_CALL, h_leave_call, NEED_LOGIN},
     {TF_REQ_END_CALL, h_end_call, NEED_LOGIN},
@@ -163,24 +160,7 @@ static const struct
     {TF_REQ_ICE_CANDIDATE, h_ice_candidate, NEED_LOGIN},
 };
 
-// SHA-256 hex of type + data, to tell a retry from a different request with the same operation_id.
-static void payload_hash(const char *type, const cJSON *data, char out[65])
-{
-    char *text = cJSON_PrintUnformatted(data);
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    unsigned char digest[32];
-    unsigned int n = 0;
-    EVP_DigestInit_ex(ctx, EVP_sha256(), NULL);
-    EVP_DigestUpdate(ctx, type, strlen(type));
-    EVP_DigestUpdate(ctx, "\n", 1);
-    EVP_DigestUpdate(ctx, text, strlen(text));
-    EVP_DigestFinal_ex(ctx, digest, &n);
-    EVP_MD_CTX_free(ctx);
-    cJSON_free(text);
-    tf_bytes_to_hex(digest, 32, out);
-}
-
-// Validates access and operation_id, runs the handler, then: commit -> RES -> EVENTs.
+// Validates access, runs the handler, then: commit -> RES -> EVENTs.
 static void run_request(Conn *c, double id, const char *type, const cJSON *data)
 {
     int k;
@@ -218,17 +198,6 @@ static void run_request(Conn *c, double id, const char *type, const cJSON *data)
         req_error(&r, TF_ERR_INVALID_REQUEST, "not allowed on a download socket");
     else if ((flags & UPLOAD_OR_MAIN) && role == CONN_MAIN && user == 0)
         req_error(&r, TF_ERR_NOT_LOGGED_IN, "log in first");
-    else if (flags & NEED_OP)
-    {
-        const cJSON *op = cJSON_GetObjectItemCaseSensitive(data, TF_F_OPERATION_ID);
-        if (!cJSON_IsString(op) || !valid_uuid(op->valuestring))
-            req_error(&r, TF_ERR_INVALID_REQUEST, "operation_id must be a UUID string");
-        else
-        {
-            r.op_id = op->valuestring;
-            payload_hash(type, data, r.payload_hash);
-        }
-    }
 
     if (r.err_code == NULL)
         handlers[k].fn(&r);
@@ -246,8 +215,7 @@ static void run_request(Conn *c, double id, const char *type, const cJSON *data)
             send_ok(c, id, r.res);
             r.res = NULL; // now owned by the sent RES
         }
-        // A replayed result already notified everyone the first time.
-        for (int i = 0; i < r.npush && !r.replayed; i++)
+        for (int i = 0; i < r.npush; i++)
             session_push(r.push[i].users, r.push[i].n, r.push[i].event, c);
     }
 

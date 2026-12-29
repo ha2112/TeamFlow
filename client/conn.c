@@ -16,7 +16,6 @@
 #include "frame.h"
 #include "render.h"
 #include "transfer.h"
-#include "util.h"
 
 #define MAX_PENDING 64
 #define MAX_TRACKED 64
@@ -199,7 +198,7 @@ long long client_send_opts(const char *type, cJSON *data, ReqOpts opts)
                 printf("   (not connected; %s not sent)\n", type);
         }
         else if (!atomic_load(&quitting))
-            printf("   (queued %s for retry on reconnect with same operation_id)\n", type);
+            printf("   (queued %s for retry on reconnect)\n", type);
         return -1;
     }
     return id;
@@ -212,10 +211,6 @@ long long client_send(const char *type, cJSON *data)
 
 long long client_send_mutation(const char *type, cJSON *data, long long ref_id)
 {
-    char op[37];
-    if (tf_uuid_v4(op) < 0)
-        snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
-    cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
     return client_send_opts(type, data, (ReqOpts){.ref_id = ref_id, .retry = 1});
 }
 

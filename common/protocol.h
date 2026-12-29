@@ -34,12 +34,10 @@
 #define TF_F_ERROR "error"
 #define TF_F_CODE "code"
 #define TF_F_MESSAGE "message"
-#define TF_F_OPERATION_ID "operation_id"
 
 // ---- Identity and liveness (slides 19, 30) -----------------------------
 
 #define TF_ID_MAX 9007199254740991LL        // 2^53 - 1, safe JSON integer
-#define TF_OPERATION_TTL_SEC (24 * 3600)    // dedup results kept 24 h
 #define TF_PING_IDLE_SEC 30                 // client PINGs when idle
 #define TF_PING_TIMEOUT_SEC 90              // client reconnects without a reply
 
@@ -181,7 +179,6 @@
 #define TF_ERR_INVALID_CREDENTIALS "INVALID_CREDENTIALS"
 #define TF_ERR_INVALID_STATUS "INVALID_STATUS"
 #define TF_ERR_VERSION_CONFLICT "VERSION_CONFLICT"
-#define TF_ERR_IDEMPOTENCY_CONFLICT "IDEMPOTENCY_CONFLICT"
 #define TF_ERR_INVITATION_NOT_PENDING "INVITATION_NOT_PENDING"
 
 // Close connection, discard partial frame

@@ -199,31 +199,31 @@ assert alice.rpc("REGISTER", {"username": "alice", "password": "alicepass1"})["s
 assert bob.rpc("REGISTER", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
 assert alice.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
 assert bob.rpc("LOGIN", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
-assert alice.rpc("CREATE_PROJECT", {"name": "Video Proj", "operation_id": "e0000000-0000-4000-8000-000000000001"})["status"] == "OK"
-ri_bad = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "ghost_user", "operation_id": "e0000000-0000-4000-8000-000000000099"})
-ri_ok = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "bob", "operation_id": "e0000000-0000-4000-8000-000000000002"})
+assert alice.rpc("CREATE_PROJECT", {"name": "Video Proj"})["status"] == "OK"
+ri_bad = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "ghost_user"})
+ri_ok = alice.rpc("INVITE_MEMBER", {"project_id": 1, "username": "bob"})
 ok("bridge WS: INVITE_MEMBER by username succeeds and unknown username -> NOT_FOUND",
    ri_ok["status"] == "OK" and ri_bad["status"] == "ERROR" and ri_bad["error"]["code"] == "NOT_FOUND")
-assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True, "operation_id": "e0000000-0000-4000-8000-000000000003"})["status"] == "OK"
+assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True})["status"] == "OK"
 assert alice.wait_event("MEMBER_JOINED") is not None
 
 # Separate-socket file upload + GET_TASK files[] + separate-socket download via WebSocket
-assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Spec PDF", "operation_id": "e0000000-0000-4000-8000-000000000010"})["status"] == "OK"
+assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Spec PDF"})["status"] == "OK"
 assert bob.wait_event("TASK_CREATED") is not None
-assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Carryover task", "operation_id": "e0000000-0000-4000-8000-000000000013"})["status"] == "OK"
+assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Carryover task"})["status"] == "OK"
 assert bob.wait_event("TASK_CREATED") is not None
 
 # Verify 5-stage statuses (IN_REVIEW, PASSED, COMPLETED) and COMPLETE_SPRINT carry-over
-assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "IN_REVIEW", "expected_version": 1, "operation_id": "e0000000-0000-4000-8000-000000000014"})["status"] == "OK"
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "IN_REVIEW", "expected_version": 1})["status"] == "OK"
 assert bob.wait_event("TASK_UPDATED") is not None
-assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "PASSED", "expected_version": 2, "operation_id": "e0000000-0000-4000-8000-000000000015"})["status"] == "OK"
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "PASSED", "expected_version": 2})["status"] == "OK"
 assert bob.wait_event("TASK_UPDATED") is not None
-assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 3, "operation_id": "e0000000-0000-4000-8000-000000000016"})["status"] == "OK"
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 3})["status"] == "OK"
 assert bob.wait_event("TASK_UPDATED") is not None
-assert alice.rpc("SET_TASK_STATUS", {"task_id": 2, "status": "IN_REVIEW", "expected_version": 1, "operation_id": "e0000000-0000-4000-8000-000000000017"})["status"] == "OK"
+assert alice.rpc("SET_TASK_STATUS", {"task_id": 2, "status": "IN_REVIEW", "expected_version": 1})["status"] == "OK"
 assert bob.wait_event("TASK_UPDATED") is not None
 
-rcs = alice.rpc("COMPLETE_SPRINT", {"project_id": 1, "operation_id": "e0000000-0000-4000-8000-000000000018"})
+rcs = alice.rpc("COMPLETE_SPRINT", {"project_id": 1})
 ev_sp = bob.wait_event("SPRINT_COMPLETED")
 gts = bob.rpc("GET_TASKS", {"project_id": 1})
 tmap = {t["task_id"]: t for t in gts["data"]["tasks"]}
@@ -236,8 +236,7 @@ ok("bridge WS: 5-stage status & COMPLETE_SPRINT archives Done in Sprint 1 and ca
 payload_bytes = b"TeamFlow separate-socket file via WS!\n" * 1500
 want_sha = hashlib.sha256(payload_bytes).hexdigest()
 ru = alice.rpc("UPLOAD_FILE", {
-    "task_id": 1, "file_name": "spec.txt", "size": len(payload_bytes),
-    "operation_id": "e0000000-0000-4000-8000-000000000011"
+    "task_id": 1, "file_name": "spec.txt", "size": len(payload_bytes)
 })
 assert ru["status"] == "OK"
 up_ws = WsPeer(brg_port)
@@ -250,7 +249,7 @@ for off in range(0, len(payload_bytes), 32768):
     })["status"] == "OK"
     idx += 1
 rf = up_ws.rpc("FINISH_UPLOAD", {
-    "upload_id": ru["data"]["upload_id"], "operation_id": "e0000000-0000-4000-8000-000000000012"
+    "upload_id": ru["data"]["upload_id"]
 })
 up_ws.close()
 ev_fa_bob = bob.wait_event("FILE_ATTACHED")
@@ -285,7 +284,7 @@ alice.send_frame(0x9, b"hb")
 pong_op, pong_body = alice.recv_frame()
 ok("WebSocket Ping receives Pong frame", pong_op == 0xA and pong_body == b"hb")
 
-rc = alice.rpc("CREATE_CALL", {"project_id": 1, "operation_id": "e0000000-0000-4000-8000-000000000004"})
+rc = alice.rpc("CREATE_CALL", {"project_id": 1})
 cid, alice_pc = rc["data"]["call_id"], rc["data"]["pc_id"]
 ev_start = bob.wait_event("CALL_STARTED")
 ok("bridge WS: CREATE_CALL pushes CALL_STARTED to Bob", rc["status"] == "OK" and ev_start is not None and ev_start["data"]["call_id"] == cid)
@@ -357,7 +356,7 @@ with urllib.request.urlopen(f"https://127.0.0.1:{tls_brg_port}/health", context=
 tls_peer = WsPeer(tls_brg_port, tls_ca=cert_path)
 rp = tls_peer.rpc("PING", {})
 rl = tls_peer.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})
-rc2 = tls_peer.rpc("CREATE_CALL", {"project_id": 1, "operation_id": "e0000000-0000-4000-8000-000000000005"})
+rc2 = tls_peer.rpc("CREATE_CALL", {"project_id": 1})
 re2 = tls_peer.rpc("END_CALL", {"call_id": rc2["data"]["call_id"]}) if rc2["status"] == "OK" else {}
 tls_peer.close()
 ok("WSS bridge -> TLS TeamFlow server: PING, LOGIN, CREATE_CALL, END_CALL succeed",

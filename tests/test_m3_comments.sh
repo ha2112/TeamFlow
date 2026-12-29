@@ -1,6 +1,6 @@
 #!/bin/sh
 # M3 task comments tests: ADD_COMMENT, GET_COMMENTS, COMMENT_ADDED push,
-# operation_id dedup/conflict, missing task, outsider isolation, and CLI commands.
+# missing task, outsider isolation, and CLI commands.
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
 W=$(mktemp -d)
@@ -29,23 +29,20 @@ cat > "$W/seed.in" <<'EOF'
 {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"bob","password":"bobpass12"}}
 {"kind":"REQ","id":3,"type":"REGISTER","data":{"username":"carol","password":"carolpass1"}}
 {"kind":"REQ","id":4,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":5,"type":"CREATE_PROJECT","data":{"name":"Comments Proj","operation_id":"10000000-0000-4000-8000-000000000001"}}
-{"kind":"REQ","id":6,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"10000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Review PR","operation_id":"10000000-0000-4000-8000-000000000003"}}
+{"kind":"REQ","id":5,"type":"CREATE_PROJECT","data":{"name":"Comments Proj"}}
+{"kind":"REQ","id":6,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
+{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Review PR"}}
 EOF
 "$ROOT/tools/rawclient" -p "$PORT" -t 300 < "$W/seed.in" > "$W/seed.out" 2>&1
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000004"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/bob_join.out" 2>&1
 
-OP=31000000-0000-4000-8000-000000000001
-cat > "$W/alice.in" <<EOF
+cat > "$W/alice.in" <<'EOF'
 !sleep 200
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":2,"type":"ADD_COMMENT","data":{"task_id":1,"text":"First comment","operation_id":"$OP"}}
-{"kind":"REQ","id":3,"type":"ADD_COMMENT","data":{"task_id":1,"text":"First comment","operation_id":"$OP"}}
-{"kind":"REQ","id":4,"type":"ADD_COMMENT","data":{"task_id":1,"text":"Edited text","operation_id":"$OP"}}
-{"kind":"REQ","id":5,"type":"ADD_COMMENT","data":{"task_id":99,"text":"Missing task","operation_id":"31000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":6,"type":"ADD_COMMENT","data":{"task_id":1,"text":"","operation_id":"31000000-0000-4000-8000-000000000003"}}
+{"kind":"REQ","id":2,"type":"ADD_COMMENT","data":{"task_id":1,"text":"First comment"}}
+{"kind":"REQ","id":5,"type":"ADD_COMMENT","data":{"task_id":99,"text":"Missing task"}}
+{"kind":"REQ","id":6,"type":"ADD_COMMENT","data":{"task_id":1,"text":""}}
 !sleep 500
 {"kind":"REQ","id":7,"type":"GET_COMMENTS","data":{"task_id":1}}
 EOF
@@ -55,7 +52,7 @@ EOF
 cat > "$W/carol.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}
 !sleep 400
-{"kind":"REQ","id":2,"type":"ADD_COMMENT","data":{"task_id":1,"text":"Sneak","operation_id":"31000000-0000-4000-8000-000000000004"}}
+{"kind":"REQ","id":2,"type":"ADD_COMMENT","data":{"task_id":1,"text":"Sneak"}}
 {"kind":"REQ","id":3,"type":"GET_COMMENTS","data":{"task_id":1}}
 EOF
 
@@ -67,10 +64,6 @@ C=$!
 wait $B $C
 
 check "ADD_COMMENT -> comment_id 1" has alice '"id":2,"status":"OK","data":{"comment_id":1,'
-check "ADD_COMMENT duplicate operation_id -> cached comment_id 1, one DB row" sh -c "
-    grep -qF '\"id\":3,\"status\":\"OK\",\"data\":{\"comment_id\":1,' '$W/alice.out' &&
-    [ \"\$(sqlite3 '$DB' 'SELECT COUNT(*) FROM comments')\" -eq 1 ]"
-check "ADD_COMMENT same operation_id different text -> IDEMPOTENCY_CONFLICT" has alice '"id":4,"status":"ERROR","error":{"code":"IDEMPOTENCY_CONFLICT"'
 check "ADD_COMMENT on missing task -> NOT_FOUND" has alice '"id":5,"status":"ERROR","error":{"code":"NOT_FOUND"'
 check "ADD_COMMENT empty text -> INVALID_REQUEST" has alice '"id":6,"status":"ERROR","error":{"code":"INVALID_REQUEST"'
 check "bob receives COMMENT_ADDED once" has bob '"kind":"EVENT","type":"COMMENT_ADDED","data":{"project_id":1,"task_id":1,"comment":{"comment_id":1,' 1
