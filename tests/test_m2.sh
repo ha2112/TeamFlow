@@ -169,5 +169,167 @@ check "client: newtask with dates" has client 'CREATE_TASK #4 OK {"task_id":2,"v
 check "client: status uses cached version 1" has client '"expected_version":1,"status":"COMPLETED"'
 check "client: edit uses cached version 2" sh -c "grep -qF 'UPDATE_TASK #6 OK' '$W/client.out' && grep -qF '\"title\":\"Try the client again\"' '$W/client.out'"
 
+# ---- 4. Remove / kick member (owner-only, FK unassign, call & transfer cleanup) -------
+python3 - "$PORT" <<'PY' || fail=1
+import json, socket, struct, sys, time
+
+port = int(sys.argv[1])
+
+class Peer:
+    def __init__(self):
+        self.s = socket.create_connection(("127.0.0.1", port), timeout=5)
+        self.buf = b""; self.nid = 1; self.events = []
+    def _recv_one(self, timeout=2.0):
+        self.s.settimeout(timeout)
+        while len(self.buf) < 4:
+            ch = self.s.recv(65536)
+            assert ch, "EOF"
+            self.buf += ch
+        n = struct.unpack("!I", self.buf[:4])[0]
+        while len(self.buf) < 4 + n:
+            ch = self.s.recv(65536)
+            assert ch, "EOF"
+            self.buf += ch
+        m = json.loads(self.buf[4:4+n].decode()); self.buf = self.buf[4+n:]
+        return m
+    def rpc(self, typ, data):
+        rid = self.nid; self.nid += 1
+        body = json.dumps({"kind": "REQ", "id": rid, "type": typ, "data": data}, separators=(",", ":")).encode()
+        self.s.sendall(struct.pack("!I", len(body)) + body)
+        while True:
+            m = self._recv_one(5.0)
+            if m.get("kind") == "EVENT": self.events.append(m)
+            elif m.get("kind") == "RES" and m.get("id") == rid: return m
+    def wait_event(self, ev_type, timeout=2.0):
+        for i, e in enumerate(self.events):
+            if e.get("type") == ev_type:
+                return self.events.pop(i)
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                m = self._recv_one(max(0.05, end - time.time()))
+            except socket.timeout:
+                break
+            if m.get("kind") == "EVENT":
+                if m.get("type") == ev_type:
+                    return m
+                self.events.append(m)
+        return None
+    def close(self): self.s.close()
+
+alice, bob, eve = Peer(), Peer(), Peer()
+assert alice.rpc("LOGIN", {"username": "alice", "password": "alicepass1"})["status"] == "OK"
+assert bob.rpc("LOGIN", {"username": "bob", "password": "bobpass12"})["status"] == "OK"
+re = eve.rpc("REGISTER", {"username": "eve", "password": "evepass12"})
+assert re["status"] == "OK"
+eve_id = re["data"]["user_id"]
+assert eve.rpc("LOGIN", {"username": "eve", "password": "evepass12"})["status"] == "OK"
+
+# Invite eve to project 1 so we have 3 members (alice owner, bob + eve members)
+ri = alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": eve_id})
+assert ri["status"] == "OK"
+assert eve.rpc("RESPOND_INVITE", {"invitation_id": ri["data"]["invitation_id"], "accept": True})["status"] == "OK"
+
+# Bob has task 1 assigned (currently version 3, assignee_id 2), starts a pending upload, and joins an active call
+ru = bob.rpc("UPLOAD_FILE", {"task_id": 1, "file_name": "bob.txt", "size": 5})
+assert ru["status"] == "OK"
+bob_upload_id, bob_token = ru["data"]["upload_id"], ru["data"]["transfer_token"]
+
+rc = alice.rpc("CREATE_CALL", {"project_id": 1})
+assert rc["status"] == "OK"
+call_id = rc["data"]["call_id"]
+assert bob.rpc("JOIN_CALL", {"call_id": call_id})["status"] == "OK"
+assert eve.rpc("JOIN_CALL", {"call_id": call_id})["status"] == "OK"
+
+checks = []
+def chk(label, cond, info=""):
+    checks.append((label, bool(cond), info))
+
+# Validation edge cases
+r_self = alice.rpc("REMOVE_MEMBER", {"project_id": 1, "user_id": 1})
+chk("owner cannot remove self -> INVALID_REQUEST",
+    r_self["status"] == "ERROR" and r_self["error"]["code"] == "INVALID_REQUEST", r_self)
+r_nonmem = alice.rpc("REMOVE_MEMBER", {"project_id": 1, "user_id": 3})
+chk("remove non-member -> NOT_FOUND",
+    r_nonmem["status"] == "ERROR" and r_nonmem["error"]["code"] == "NOT_FOUND", r_nonmem)
+r_member_kick = bob.rpc("REMOVE_MEMBER", {"project_id": 1, "user_id": eve_id})
+chk("non-owner cannot remove member -> PERMISSION_DENIED",
+    r_member_kick["status"] == "ERROR" and r_member_kick["error"]["code"] == "PERMISSION_DENIED", r_member_kick)
+
+# Kick bob by user_id
+r_kick = alice.rpc("REMOVE_MEMBER", {"project_id": 1, "user_id": 2})
+chk("owner REMOVE_MEMBER bob -> OK with unassigned_tasks=1",
+    r_kick["status"] == "OK" and r_kick["data"]["user_id"] == 2 and r_kick["data"]["username"] == "bob"
+    and r_kick["data"]["unassigned_tasks"] == 1, r_kick)
+
+# Events: eve gets PARTICIPANT_LEFT + MEMBER_REMOVED; bob gets MEMBER_REMOVED
+ev_left = eve.wait_event("PARTICIPANT_LEFT")
+chk("remaining call peer receives PARTICIPANT_LEFT when bob kicked",
+    ev_left is not None and ev_left["data"]["user_id"] == 2, ev_left)
+ev_eve = eve.wait_event("MEMBER_REMOVED")
+chk("remaining member receives MEMBER_REMOVED",
+    ev_eve is not None and ev_eve["data"]["project_id"] == 1 and ev_eve["data"]["user_id"] == 2, ev_eve)
+ev_bob = bob.wait_event("MEMBER_REMOVED")
+chk("kicked member receives MEMBER_REMOVED",
+    ev_bob is not None and ev_bob["data"]["project_id"] == 1 and ev_bob["data"]["user_id"] == 2, ev_bob)
+
+# Task 1 was unassigned and bumped to version 4
+rt = alice.rpc("GET_TASK", {"task_id": 1})
+chk("kicked member's task unassigned and version incremented",
+    rt["status"] == "OK" and rt["data"]["task"]["assignee_id"] is None and rt["data"]["task"]["version"] == 4, rt)
+
+# Bob loses all access and his pending upload token is revoked
+chk("kicked member GET_TASKS -> PERMISSION_DENIED",
+    bob.rpc("GET_TASKS", {"project_id": 1})["error"]["code"] == "PERMISSION_DENIED")
+chk("kicked member SEND_CHAT -> PERMISSION_DENIED",
+    bob.rpc("SEND_CHAT", {"project_id": 1, "text": "still here?"})["error"]["code"] == "PERMISSION_DENIED")
+rlp = bob.rpc("LIST_PROJECTS", {})
+chk("kicked member LIST_PROJECTS excludes project 1",
+    rlp["status"] == "OK" and rlp["data"]["projects"] == [], rlp)
+
+fs = Peer()
+rb = fs.rpc("BIND_TRANSFER", {"upload_id": bob_upload_id, "transfer_token": bob_token})
+chk("kicked member's pending upload token revoked -> TRANSFER_EXPIRED",
+    rb["status"] == "ERROR" and rb["error"]["code"] == "TRANSFER_EXPIRED", rb)
+fs.close()
+
+# Owner can re-invite bob, and kick eve by username
+r_reinv = alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2})
+chk("kicked member can be re-invited", r_reinv["status"] == "OK", r_reinv)
+
+r_kick_uname = alice.rpc("REMOVE_MEMBER", {"project_id": 1, "username": "eve"})
+chk("owner REMOVE_MEMBER by username -> OK",
+    r_kick_uname["status"] == "OK" and r_kick_uname["data"]["user_id"] == eve_id, r_kick_uname)
+
+alice.close(); bob.close(); eve.close()
+bad = False
+for label, ok, info in checks:
+    if ok:
+        print("PASS " + label)
+    else:
+        print(f"FAIL {label}: {info}")
+        bad = True
+sys.exit(1 if bad else 0)
+PY
+
+# Verify real CLI `kick` command end-to-end (alice re-invites carol, carol accepts, alice runs `kick 1 3`)
+cat > "$W/cli_kick_alice.in" <<'EOF'
+login alice alicepass1
+invite 1 3
+EOF
+(while IFS= read -r line; do echo "$line"; sleep 0.25; done < "$W/cli_kick_alice.in"; sleep 0.4; echo quit) | "$ROOT/client/client" 127.0.0.1 "$PORT" > "$W/cli_kick_a1.out" 2>&1
+INV_CAROL=$(sql "SELECT id FROM invitations WHERE project_id=1 AND invitee_id=3 AND status='PENDING' ORDER BY id DESC LIMIT 1")
+cat > "$W/cli_kick_carol.in" <<EOF
+login carol carolpass1
+accept $INV_CAROL
+EOF
+(while IFS= read -r line; do echo "$line"; sleep 0.25; done < "$W/cli_kick_carol.in"; sleep 0.4; echo quit) | "$ROOT/client/client" 127.0.0.1 "$PORT" > "$W/cli_kick_c.out" 2>&1
+cat > "$W/cli_kick_a2.in" <<'EOF'
+login alice alicepass1
+kick 1 3
+EOF
+(while IFS= read -r line; do echo "$line"; sleep 0.25; done < "$W/cli_kick_a2.in"; sleep 0.4; echo quit) | "$ROOT/client/client" 127.0.0.1 "$PORT" > "$W/cli_kick_a2.out" 2>&1
+check "client: kick command removes member" sh -c "grep -qF 'REMOVE_MEMBER #2 OK' '$W/cli_kick_a2.out' && [ \"\$(sqlite3 '$DB' 'SELECT COUNT(*) FROM memberships WHERE project_id=1 AND user_id=3')\" -eq 0 ]"
+
 [ $fail -eq 0 ] && echo "ALL PASS" || echo "FAILED"
 exit $fail

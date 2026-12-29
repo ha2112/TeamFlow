@@ -128,6 +128,7 @@ static const struct
     {TF_REQ_GET_PROJECT_MEMBERS, h_get_project_members, NEED_LOGIN},
     {TF_REQ_CREATE_PROJECT, h_create_project, NEED_LOGIN},
     {TF_REQ_INVITE_MEMBER, h_invite_member, NEED_LOGIN},
+    {TF_REQ_REMOVE_MEMBER, h_remove_member, NEED_LOGIN},
     {TF_REQ_LIST_INVITATIONS, h_list_invitations, NEED_LOGIN},
     {TF_REQ_RESPOND_INVITE, h_respond_invite, NEED_LOGIN},
     {TF_REQ_CREATE_TASK, h_create_task, NEED_LOGIN},

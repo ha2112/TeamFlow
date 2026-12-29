@@ -84,6 +84,7 @@ export default function App() {
   const stateRef = useRef({});
   stateRef.current = {
     user,
+    projects,
     activeProjectId,
     activeView,
     activeDmPeerId,
@@ -277,6 +278,68 @@ export default function App() {
             loadProjectMembers(data.project_id).catch(() => {});
           }
           notify(`User #${data.user_id} joined project #${data.project_id}`, 'info');
+          break;
+        }
+        case 'MEMBER_REMOVED': {
+          const pid = data.project_id;
+          const uid = data.user_id;
+          if (!pid || !uid) break;
+          const uname = data.username || lookupName(uid);
+          if (cur.user && uid === cur.user.user_id) {
+            const removedProj = (cur.projects || []).find((p) => p.project_id === pid);
+            if (rtc.projectId === pid) {
+              rtc.teardown();
+            }
+            setProjects((prev) => prev.filter((p) => p.project_id !== pid));
+            setMembersByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setTasksByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setSprintsByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setActiveSprintByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setChatByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setActiveCallByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            setUnreadChatByProject((prev) => {
+              const next = { ...prev };
+              delete next[pid];
+              return next;
+            });
+            if (cur.activeProjectId === pid) {
+              const remaining = (cur.projects || []).filter((p) => p.project_id !== pid);
+              setActiveProjectId(remaining[0]?.project_id ?? null);
+              setSelectedTaskId(null);
+              if (cur.activeView !== 'dm') {
+                setActiveView('board');
+              }
+            }
+            notify(`You were removed from "${removedProj?.name || `Project #${pid}`}"`, 'error');
+          } else {
+            loadProjectMembers(pid).catch(() => {});
+            loadProjectTasks(pid).catch(() => {});
+            notify(`${uname} was removed from project #${pid}`, 'info');
+          }
           break;
         }
         case 'TASK_CREATED': {
@@ -542,6 +605,17 @@ export default function App() {
     if (/^\d+$/.test(target)) payload.user_id = Number(target);
     else payload.username = target;
     return client.request('INVITE_MEMBER', payload);
+  }
+
+  async function handleRemoveMember(userId) {
+    const pid = activeProjectId;
+    const res = await client.request('REMOVE_MEMBER', { project_id: pid, user_id: userId });
+    await Promise.allSettled([loadProjectMembers(pid), loadProjectTasks(pid), loadActiveCall(pid)]);
+    const extra = res.unassigned_tasks
+      ? ` (${res.unassigned_tasks} task${res.unassigned_tasks > 1 ? 's' : ''} unassigned)`
+      : '';
+    notify(`Removed ${res.username || `user #${userId}`} from project${extra}`, 'success');
+    return res;
   }
 
   async function handleRespondInvite(invitationId, accept) {
@@ -963,6 +1037,7 @@ export default function App() {
                   currentUser={user}
                   members={currentMembers}
                   onInvite={handleInviteMember}
+                  onRemoveMember={handleRemoveMember}
                   onRefresh={() => loadProjectMembers(activeProject.project_id)}
                   onOpenDm={(peerId) => {
                     setActiveView('dm');

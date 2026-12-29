@@ -19,6 +19,7 @@ void h_get_project(Req *r);
 void h_get_project_members(Req *r);
 void h_create_project(Req *r);
 void h_invite_member(Req *r);
+void h_remove_member(Req *r);
 void h_list_invitations(Req *r);
 void h_respond_invite(Req *r);
 
@@ -45,6 +46,7 @@ void h_get_dm_history(Req *r);
 // h_file.c (design slides 17, 26, 27, 32, 40, 41)
 int file_init(const char *storage_dir, long token_ttl_sec);
 void file_revoke_session(unsigned long main_conn_id);
+void file_revoke_project_user(long long project_id, long long user_id);
 void file_on_conn_close(Conn *c);
 
 void h_upload_file(Req *r);
@@ -59,6 +61,7 @@ void h_read_file(Req *r);
 
 // h_call.c (design slides 28, 29, 32, 42, 43)
 void call_on_conn_leave(Conn *c);
+void call_remove_user_from_project(long long project_id, long long user_id);
 void h_create_call(Req *r);
 void h_join_call(Req *r);
 void h_leave_call(Req *r);

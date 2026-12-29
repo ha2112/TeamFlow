@@ -371,3 +371,129 @@ void h_respond_invite(Req *r)
         free(members);
     }
 }
+
+void h_remove_member(Req *r)
+{
+    long long project_id, target_id = 0;
+    const char *target_username = NULL;
+    if (req_long(r, "project_id", 1, &project_id) < 0)
+        return;
+    int has_uid = req_long(r, "user_id", 0, &target_id);
+    if (has_uid < 0)
+        return;
+    int has_uname = req_string(r, "username", 1, TF_USERNAME_MAX, 0, &target_username);
+    if (has_uname < 0)
+        return;
+    if (!has_uid && !has_uname)
+    {
+        req_error(r, TF_ERR_INVALID_REQUEST, "user_id or username is required");
+        return;
+    }
+    if (req_begin(r))
+        return;
+
+    // Only the project owner can remove members.
+    sqlite3_stmt *st = db_prepare("SELECT owner_id FROM projects WHERE id = ?", "i", project_id);
+    if (st == NULL || sqlite3_step(st) != SQLITE_ROW)
+    {
+        sqlite3_finalize(st);
+        req_error(r, TF_ERR_NOT_FOUND, "project %lld does not exist", project_id);
+        return;
+    }
+    long long owner = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    if (owner != req_user(r))
+    {
+        req_error(r, TF_ERR_PERMISSION_DENIED, "only the project owner can remove members");
+        return;
+    }
+
+    if (!has_uid)
+    {
+        st = db_prepare("SELECT id FROM users WHERE username = ?", "s", target_username);
+        if (st && sqlite3_step(st) == SQLITE_ROW)
+            target_id = sqlite3_column_int64(st, 0);
+        sqlite3_finalize(st);
+        if (target_id == 0)
+        {
+            req_error(r, TF_ERR_NOT_FOUND, "user '%s' does not exist", target_username);
+            return;
+        }
+    }
+
+    if (target_id == owner)
+    {
+        req_error(r, TF_ERR_INVALID_REQUEST, "cannot remove the project owner");
+        return;
+    }
+
+    char removed_username[4 * TF_USERNAME_MAX + 1] = "";
+    st = db_prepare("SELECT u.username FROM memberships m JOIN users u ON u.id = m.user_id "
+                    "WHERE m.project_id = ? AND m.user_id = ?",
+                    "ii", project_id, target_id);
+    int is_member = 0;
+    if (st && sqlite3_step(st) == SQLITE_ROW)
+    {
+        is_member = 1;
+        snprintf(removed_username, sizeof(removed_username), "%s", COL_TEXT(st, 0));
+    }
+    sqlite3_finalize(st);
+    if (!is_member)
+    {
+        req_error(r, TF_ERR_NOT_FOUND, "user %lld is not a member of project %lld", target_id, project_id);
+        return;
+    }
+
+    // Snapshot recipients before deletion so both remaining members and the removed user receive MEMBER_REMOVED.
+    long long *recipients = NULL;
+    int nrecipients = project_member_ids(project_id, &recipients);
+
+    // Unassign tasks first to satisfy FOREIGN KEY (assignee_id, project_id) -> memberships.
+    long long unassigned_tasks = 0;
+    st = db_prepare("SELECT COUNT(*) FROM tasks WHERE project_id = ? AND assignee_id = ?",
+                    "ii", project_id, target_id);
+    if (st && sqlite3_step(st) == SQLITE_ROW)
+        unassigned_tasks = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+
+    if ((unassigned_tasks > 0 &&
+         db_run("UPDATE tasks SET assignee_id = NULL, version = version + 1 "
+                "WHERE project_id = ? AND assignee_id = ?",
+                "ii", project_id, target_id)) ||
+        db_run("DELETE FROM memberships WHERE project_id = ? AND user_id = ?", "ii", project_id, target_id))
+    {
+        free(recipients);
+        req_error(r, TF_ERR_INTERNAL_ERROR, "storage error");
+        return;
+    }
+
+    // Commit before revoking transfers, detaching calls, and pushing events.
+    req_end(r);
+    if (r->err_code)
+    {
+        free(recipients);
+        return;
+    }
+
+    file_revoke_project_user(project_id, target_id);
+    call_remove_user_from_project(project_id, target_id);
+
+    log_line("conn#%lu owner %lld removed user %lld (%s) from project#%lld (unassigned_tasks=%lld)",
+             r->c->id, req_user(r), target_id, removed_username, project_id, unassigned_tasks);
+
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddNumberToObject(out, "project_id", (double)project_id);
+    cJSON_AddNumberToObject(out, "user_id", (double)target_id);
+    cJSON_AddStringToObject(out, "username", removed_username);
+    cJSON_AddNumberToObject(out, "unassigned_tasks", (double)unassigned_tasks);
+    req_ok(r, out);
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON_AddNumberToObject(ev, "project_id", (double)project_id);
+    cJSON_AddNumberToObject(ev, "user_id", (double)target_id);
+    cJSON_AddStringToObject(ev, "username", removed_username);
+    cJSON_AddNumberToObject(ev, "removed_by", (double)req_user(r));
+    cJSON_AddNumberToObject(ev, "unassigned_tasks", (double)unassigned_tasks);
+    req_push(r, TF_EV_MEMBER_REMOVED, ev, recipients, nrecipients);
+    free(recipients);
+}

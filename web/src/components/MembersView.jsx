@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Mail, RefreshCw, UserPlus } from 'lucide-react';
+import { Mail, RefreshCw, UserMinus, UserPlus } from 'lucide-react';
 import { avatarTone, initialsOf } from '../lib/protocol';
 
-export default function MembersView({ project, currentUser, members, onInvite, onRefresh, onOpenDm }) {
+export default function MembersView({ project, currentUser, members, onInvite, onRemoveMember, onRefresh, onOpenDm }) {
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
@@ -29,6 +30,27 @@ export default function MembersView({ project, currentUser, members, onInvite, o
       setError(`${err.code ? `[${err.code}] ` : ''}${err.message}`);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleKick(member) {
+    if (!onRemoveMember) return;
+    if (!window.confirm(`Remove ${member.username} from "${project.name}"? Any tasks assigned to them will be unassigned.`)) {
+      return;
+    }
+    setError('');
+    setOkMsg('');
+    setRemovingId(member.user_id);
+    try {
+      const res = await onRemoveMember(member.user_id);
+      const extra = res?.unassigned_tasks
+        ? ` (${res.unassigned_tasks} task${res.unassigned_tasks > 1 ? 's' : ''} unassigned)`
+        : '';
+      setOkMsg(`Removed ${member.username} from ${project.name}${extra}.`);
+    } catch (err) {
+      setError(`${err.code ? `[${err.code}] ` : ''}${err.message}`);
+    } finally {
+      setRemovingId(null);
     }
   }
 
@@ -91,13 +113,14 @@ export default function MembersView({ project, currentUser, members, onInvite, o
                 <th>Member</th>
                 <th style={{ width: 120 }}>User ID</th>
                 <th style={{ width: 130 }}>Role</th>
-                <th style={{ width: 150 }}>Action</th>
+                <th style={{ width: 230 }}>Action</th>
               </tr>
             </thead>
             <tbody>
               {members.map((m) => {
                 const tone = avatarTone(m.user_id);
                 const isMe = m.user_id === currentUser?.user_id;
+                const canRemove = isOwner && !isMe && m.member_role !== 'OWNER';
                 return (
                   <tr key={m.user_id}>
                     <td>
@@ -119,11 +142,23 @@ export default function MembersView({ project, currentUser, members, onInvite, o
                       </span>
                     </td>
                     <td>
-                      {!isMe && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenDm(m.user_id)}>
-                          <Mail size={14} /> Message
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {!isMe && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenDm(m.user_id)}>
+                            <Mail size={14} /> Message
+                          </button>
+                        )}
+                        {canRemove && (
+                          <button
+                            type="button"
+                            className="btn btn-danger-subtle btn-sm"
+                            disabled={removingId === m.user_id}
+                            onClick={() => handleKick(m)}
+                          >
+                            <UserMinus size={14} /> {removingId === m.user_id ? 'Removing...' : 'Remove'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

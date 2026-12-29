@@ -204,6 +204,73 @@ void call_on_conn_leave(Conn *c)
     }
 }
 
+// Detaches user_id from any active call in project_id (called when a member is removed from a project).
+void call_remove_user_from_project(long long project_id, long long user_id)
+{
+    long long call_id = 0;
+    char removed_pcs[MAX_CALL_PARTS][48];
+    int nremoved = 0;
+    Conn *dropped_refs[MAX_CALL_PARTS];
+    int ndropped = 0;
+    Conn *peers[MAX_CALL_PARTS];
+    int npeers = 0;
+
+    pthread_mutex_lock(&call_mutex);
+    for (int i = 0; i < MAX_CALLS; i++)
+    {
+        ActiveCall *ac = &calls[i];
+        if (!ac->active || ac->project_id != project_id)
+            continue;
+        call_id = ac->call_id;
+        for (int j = 0; j < MAX_CALL_PARTS; j++)
+        {
+            if (ac->parts[j].active && ac->parts[j].user_id == user_id)
+            {
+                snprintf(removed_pcs[nremoved++], sizeof(removed_pcs[0]), "%s", ac->parts[j].pc_id);
+                if (ac->parts[j].conn)
+                    dropped_refs[ndropped++] = ac->parts[j].conn;
+                memset(&ac->parts[j], 0, sizeof(ac->parts[j]));
+            }
+        }
+        if (nremoved > 0)
+        {
+            for (int k = 0; k < MAX_CALL_PARTS; k++)
+            {
+                if (ac->parts[k].active && ac->parts[k].conn)
+                {
+                    conn_ref(ac->parts[k].conn);
+                    peers[npeers++] = ac->parts[k].conn;
+                }
+            }
+        }
+        break;
+    }
+    pthread_mutex_unlock(&call_mutex);
+
+    for (int i = 0; i < ndropped; i++)
+        conn_unref(dropped_refs[i]);
+
+    for (int i = 0; i < nremoved; i++)
+    {
+        log_line("user %lld detached from call#%lld on project removal (%s)", user_id, call_id, removed_pcs[i]);
+        cJSON *ev = cJSON_CreateObject();
+        cJSON_AddStringToObject(ev, TF_F_KIND, TF_KIND_EVENT);
+        cJSON_AddStringToObject(ev, TF_F_TYPE, TF_EV_PARTICIPANT_LEFT);
+        cJSON *data = cJSON_AddObjectToObject(ev, TF_F_DATA);
+        cJSON_AddNumberToObject(data, "project_id", (double)project_id);
+        cJSON_AddNumberToObject(data, "call_id", (double)call_id);
+        cJSON_AddNumberToObject(data, "participant_id", (double)user_id);
+        cJSON_AddNumberToObject(data, "user_id", (double)user_id);
+        cJSON_AddStringToObject(data, "pc_id", removed_pcs[i]);
+        for (int k = 0; k < npeers; k++)
+            conn_send_json(peers[k], ev);
+        cJSON_Delete(ev);
+    }
+
+    for (int k = 0; k < npeers; k++)
+        conn_unref(peers[k]);
+}
+
 void h_create_call(Req *r)
 {
     long long project_id;

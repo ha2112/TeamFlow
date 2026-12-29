@@ -15,7 +15,7 @@ void cli_help(void)
     printf("Commands:\n"
            "  register <username> <password>     login <username> <password>     logout\n"
            "  projects                           project <project_id>            members <project_id>\n"
-           "  newproject <name>                  invite <project_id> <user_id>\n"
+           "  newproject <name>                  invite <project_id> <user_id>   kick <project_id> <user_id>\n"
            "  invites [PENDING|ACCEPTED|DECLINED]  accept <invitation_id>        decline <invitation_id>\n"
            "  tasks <project_id>                 task <task_id>                  gantt <project_id|off>\n"
            "  newtask <project_id> <start|-> <due|-> <assignee_id|-> <title>   (dates YYYY-MM-DD, - = none)\n"
@@ -179,6 +179,16 @@ void cli_run_line(char *line)
         cJSON *data = with_id("project_id", id);
         cJSON_AddNumberToObject(data, "user_id", (double)user);
         client_send_mutation(TF_REQ_INVITE_MEMBER, data, 0);
+    }
+    else if (strcmp(cmd, "kick") == 0)
+    {
+        NEED(3, "kick <project_id> <user_id>");
+        long long user;
+        if ((id = parse_id(w[1], "project_id")) == 0 || (user = parse_id(w[2], "user_id")) == 0)
+            return;
+        cJSON *data = with_id("project_id", id);
+        cJSON_AddNumberToObject(data, "user_id", (double)user);
+        client_send_mutation(TF_REQ_REMOVE_MEMBER, data, 0);
     }
     else if (strcmp(cmd, "invites") == 0)
     {

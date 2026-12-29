@@ -102,6 +102,7 @@ guest_actions = [
     ("GET_PROJECT_MEMBERS", {"project_id": 1}),
     ("CREATE_PROJECT", {"name": "G"}),
     ("INVITE_MEMBER", {"project_id": 1, "user_id": 3}),
+    ("REMOVE_MEMBER", {"project_id": 1, "user_id": 2}),
     ("LIST_INVITATIONS", {}),
     ("RESPOND_INVITE", {"invitation_id": inv_dave, "accept": True}),
     ("CREATE_TASK", {"project_id": 1, "title": "G"}),
@@ -144,6 +145,7 @@ carol_denied = [
     ("GET_PROJECT", {"project_id": 1}),
     ("GET_PROJECT_MEMBERS", {"project_id": 1}),
     ("INVITE_MEMBER", {"project_id": 1, "user_id": 3}),
+    ("REMOVE_MEMBER", {"project_id": 1, "user_id": 2}),
     ("CREATE_TASK", {"project_id": 1, "title": "Hack"}),
     ("UPDATE_TASK", {"task_id": 1, "expected_version": 1, "patch": {"title": "Hack"}}),
     ("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 1}),
@@ -188,6 +190,8 @@ checks.append(("outsider carol received 0 EVENTs across entire project 1 activit
 # ---- 3. Non-owner member bob on owner-only actions ----
 expect_err("non-owner member INVITE_MEMBER -> PERMISSION_DENIED",
            bob.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 3}), "PERMISSION_DENIED")
+expect_err("non-owner member REMOVE_MEMBER -> PERMISSION_DENIED",
+           bob.rpc("REMOVE_MEMBER", {"project_id": 1, "user_id": 1}), "PERMISSION_DENIED")
 expect_err("non-owner member END_CALL -> PERMISSION_DENIED",
            bob.rpc("END_CALL", {"call_id": call_id}), "PERMISSION_DENIED")
 

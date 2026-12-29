@@ -198,6 +198,34 @@ void file_revoke_session(unsigned long main_conn_id)
     pthread_mutex_unlock(&transfer_mutex);
 }
 
+void file_revoke_project_user(long long project_id, long long user_id)
+{
+    pthread_mutex_lock(&transfer_mutex);
+    for (int i = 0; i < MAX_UPLOADS; i++)
+    {
+        UploadSlot *u = &uploads[i];
+        if (u->state == UP_FREE || u->project_id != project_id || u->user_id != user_id)
+            continue;
+        if (u->state == UP_PENDING || u->state == UP_BOUND)
+        {
+            u->revoked = 1;
+            if (!u->in_use)
+            {
+                upload_discard_temp(u);
+                u->state = UP_EXPIRED;
+                snprintf(u->err_code, sizeof(u->err_code), "%s", TF_ERR_TRANSFER_EXPIRED);
+            }
+        }
+    }
+    for (int i = 0; i < MAX_DOWNLOADS; i++)
+    {
+        DownloadSlot *d = &downloads[i];
+        if (d->active && d->project_id == project_id && d->user_id == user_id && !d->done)
+            d->revoked = 1;
+    }
+    pthread_mutex_unlock(&transfer_mutex);
+}
+
 void file_on_conn_close(Conn *c)
 {
     // Main connection close revokes all transfer grants it created (design slide 33).
