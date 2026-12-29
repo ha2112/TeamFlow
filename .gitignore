@@ -12,8 +12,9 @@ __pycache__/
 /tests/test_frame
 /build/
 
-# Demo deck & spec build files
+# Demo deck, report & spec build files
 /docs/demo/build/
+/docs/report/build/
 /docs/spec/build/
 
 # React web client build & dependencies
