@@ -733,7 +733,7 @@ count Unicode code points via \code{utf8\_chars()}: \code{project.name} 1--100,
 1--2{,}000, and \code{file\_name} 1--255. Exhaustive per-field JSON schemas and examples for
 every message are published in the companion reference \code{docs/spec/TeamFlow-Protocol-Spec.pdf}.
 
-\begin{longtable}{@{}L{3.85cm}L{0.9cm}L{5.25cm}L{4.5cm}@{}}
+\begin{longtable}{@{}L{3.85cm}L{1.05cm}L{5.1cm}L{4.5cm}@{}}
   \caption{Complete specification of all 39 protocol requests (\code{common/protocol.h},
   \code{server/dispatch.c}). Optional request fields appear in brackets.}
   \label{tab:req-spec} \\
@@ -990,10 +990,11 @@ valid, every application, authorization, conflict, transfer, call, and backpress
 returns \code{RES ERROR} echoing \code{id} and keeps the socket healthy. Table~\ref{tab:errors}
 lists all \textbf{22 error codes} in \code{common/protocol.h}.
 
-\begin{table}[htbp]
+\begin{table}[!htbp]
   \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{3.7cm}L{1.15cm}L{5.0cm}Y@{}}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.04}
+  \begin{tabularx}{\textwidth}{@{}L{3.55cm}L{0.95cm}L{5.6cm}Y@{}}
     \toprule
     \textbf{Error code} & \textbf{Conn} & \textbf{Cause} & \textbf{Client recovery} \\
     \midrule
@@ -1202,7 +1203,7 @@ number of assertions, and observed outcomes. Every check passed (\textbf{239 / 2
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabularx}{\textwidth}{@{}L{3.95cm}cY L{1.05cm}@{}}
+  \begin{tabularx}{\textwidth}{@{}L{3.95cm}cY L{1.2cm}@{}}
     \toprule
     \textbf{Test suite} & \textbf{Checks} & \textbf{Requirements \& edge cases verified} & \textbf{Status} \\
     \midrule
@@ -1340,10 +1341,11 @@ across restrictive university networks; (3)~implement resumable file downloads v
 Table~\ref{tab:contrib} summarizes the division of work between the two team members across
 implementation, testing, and documentation.
 
-\begin{table}[htbp]
+\begin{table}[!htbp]
   \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{3.8cm}L{5.6cm}Y@{}}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.08}
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm}L{6.5cm}Y@{}}
     \toprule
     \textbf{Member (Student ID)} & \textbf{Design and source code} & \textbf{Testing and documentation} \\
     \midrule
@@ -1370,7 +1372,8 @@ implementation, testing, and documentation.
 
 % =============================================================================
 \FloatBarrier
-\begin{thebibliography}{14}
+{\small\setlength{\itemsep}{2pt}
+\begin{thebibliography}{15}
 \addcontentsline{toc}{section}{References}
 
 \bibitem{it4062notes}
@@ -1434,7 +1437,7 @@ OpenSSL Project. \textit{OpenSSL 3.x Library Documentation (libssl / libcrypto)}
 Dave Gamble et al. \textit{cJSON: Ultralightweight JSON parser in ANSI C}.
 \url{https://github.com/DaveGamble/cJSON}
 
-\end{thebibliography}
+\end{thebibliography}}
 
 % =============================================================================
 \newpage
@@ -1479,6 +1482,7 @@ reference is available in \code{docs/spec/TeamFlow-Protocol-Spec.pdf}.
 \end{table}
 
 % =============================================================================
+\newpage
 \section{React Web Client and WebSocket Bridge}
 Because web browsers cannot open raw TCP sockets directly, TeamFlow includes a zero-dependency
 Python~3 bridge (\code{tools/call\_bridge.py}) that serves the Jira-inspired React workspace
