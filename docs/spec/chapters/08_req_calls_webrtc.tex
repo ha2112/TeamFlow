@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Protocol Specification: Video Calls and WebRTC Signaling (REQ \#33--\#39)}
+\chaptermark{REQ \#33--\#39: Calls \& WebRTC}
 \label{ch:req-calls}
 % =============================================================================
 
@@ -25,30 +26,30 @@ the browser bridge by default, or through an optional Janus VideoRoom SFU enable
     \node[actor] (b) at (9.6,0) {Bob (Member)};
     \node[actor, draw=tfpurple, fill=tfpurpleBg] (j) at (13.6,0) {Janus SFU (opt.)};
 
-    \draw[color=tfborder, line width=0.9pt] (0,-0.35) -- (0,-6.6);
-    \draw[color=tfborder, line width=0.9pt] (4.8,-0.35) -- (4.8,-6.6);
-    \draw[color=tfborder, line width=0.9pt] (9.6,-0.35) -- (9.6,-6.6);
-    \draw[color=tfpurple!40, line width=0.9pt] (13.6,-0.35) -- (13.6,-6.6);
+    \draw[color=tfborder, line width=0.9pt] (0,-0.35) -- (0,-7.85);
+    \draw[color=tfborder, line width=0.9pt] (4.8,-0.35) -- (4.8,-7.85);
+    \draw[color=tfborder, line width=0.9pt] (9.6,-0.35) -- (9.6,-7.85);
+    \draw[color=tfpurple!40, line width=0.9pt] (13.6,-0.35) -- (13.6,-7.85);
 
-    \draw[arr] (0,-0.85) -- node[above]{\code{CREATE\_CALL} (\code{project\_id, op\_id})} (4.8,-0.85);
-    \draw[sfu] (4.8,-1.25) -- node[above]{HTTP POST \code{create} room (outside \code{db\_lock})} (13.6,-1.25);
-    \draw[arr, dashed] (4.8,-1.7) -- node[above]{\code{RES OK} (\code{call\_id, pc-1-1, ice\_servers})} (0,-1.7);
-    \draw[ev]  (4.8,-1.7) -- node[above]{\code{EVENT CALL\_STARTED}} (9.6,-1.7);
+    \draw[arr] (0,-0.9) -- node[above]{\code{CREATE\_CALL} (\code{project\_id})} (4.8,-0.9);
+    \draw[sfu] (4.8,-1.45) -- node[above]{HTTP POST \code{create} room (outside \code{db\_lock})} (13.6,-1.45);
+    \draw[arr, dashed] (4.8,-2.0) -- node[above]{\code{RES OK} (\code{call\_id, pc-1-1, ice\_servers})} (0,-2.0);
+    \draw[ev]  (4.8,-2.0) -- node[above]{\code{EVENT CALL\_STARTED}} (9.6,-2.0);
 
-    \draw[arr] (9.6,-2.35) -- node[above]{\code{JOIN\_CALL} (\code{call\_id})} (4.8,-2.35);
-    \draw[arr, dashed] (4.8,-2.8) -- node[above]{\code{RES OK} (\code{pc-1-2, participants})} (9.6,-2.8);
-    \draw[ev]  (4.8,-2.8) -- node[above]{\code{EVENT PARTICIPANT\_JOINED}} (0,-2.8);
+    \draw[arr] (9.6,-2.65) -- node[above]{\code{JOIN\_CALL} (\code{call\_id})} (4.8,-2.65);
+    \draw[arr, dashed] (4.8,-3.2) -- node[above]{\code{RES OK} (\code{pc-1-2, participants})} (9.6,-3.2);
+    \draw[ev]  (4.8,-3.2) -- node[above]{\code{EVENT PARTICIPANT\_JOINED}} (0,-3.2);
 
-    \draw[arr] (9.6,-3.45) -- node[above]{\code{RTC\_DESCRIPTION} (offer $\le 256$ KiB, \code{target\_pc\_id=pc-1-1})} (4.8,-3.45);
-    \draw[ev]  (4.8,-3.9) -- node[above]{\code{EVENT RTC\_DESCRIPTION} (offer)} (0,-3.9);
-    \draw[arr] (0,-4.45) -- node[above]{\code{RTC\_DESCRIPTION} (answer, \code{target\_pc\_id=pc-1-2})} (4.8,-4.45);
-    \draw[ev]  (4.8,-4.85) -- node[above]{\code{EVENT RTC\_DESCRIPTION} (answer) + \code{ICE\_CANDIDATE} ($\times N$, \code{null})} (9.6,-4.85);
+    \draw[arr] (9.6,-3.9) -- node[above]{\code{RTC\_DESCRIPTION} (offer $\le 256$ KiB, \code{target\_pc\_id=pc-1-1})} (4.8,-3.9);
+    \draw[ev]  (4.8,-4.45) -- node[above]{\code{EVENT RTC\_DESCRIPTION} (offer)} (0,-4.45);
+    \draw[arr] (0,-5.05) -- node[above]{\code{RTC\_DESCRIPTION} (answer, \code{target\_pc\_id=pc-1-2})} (4.8,-5.05);
+    \draw[ev]  (4.8,-5.6) -- node[above]{\code{EVENT RTC\_DESCRIPTION} (answer) + \code{ICE\_CANDIDATE} ($\times N$, \code{null})} (9.6,-5.6);
 
-    \draw[media] (0,-5.45) -- node[above, fill=tfgreenBg, text=tfgreen]{WebRTC Media Plane (DTLS-SRTP Audio + Video over UDP)} (9.6,-5.45);
+    \draw[media] (0,-6.25) -- node[above, fill=tfgreenBg, text=tfgreen, inner sep=2pt]{WebRTC Media Plane (DTLS-SRTP Audio + Video over UDP)} (9.6,-6.25);
 
-    \draw[arr] (0,-6.05) -- node[above]{\code{END\_CALL} (Owner only) $\rightarrow$ \code{EVENT CALL\_ENDED}} (4.8,-6.05);
-    \draw[ev]  (4.8,-6.05) -- node[above]{\code{EVENT CALL\_ENDED}} (9.6,-6.05);
-    \draw[sfu] (4.8,-6.4) -- node[above]{HTTP POST \code{destroy} room} (13.6,-6.4);
+    \draw[arr] (0,-6.95) -- node[above]{\code{END\_CALL} (Owner only)} (4.8,-6.95);
+    \draw[ev]  (4.8,-6.95) -- node[above]{\code{EVENT CALL\_ENDED}} (9.6,-6.95);
+    \draw[sfu] (4.8,-7.55) -- node[above]{HTTP POST \code{destroy} room} (13.6,-7.55);
   \end{tikzpicture}}
   \caption{Call lifecycle, glare-free WebRTC SDP/ICE relay, and optional Janus SFU flow.}
   \label{fig:call-seq}
@@ -58,7 +59,7 @@ the browser bridge by default, or through an optional Janus VideoRoom SFU enable
 
 \reqheader{CREATE\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Start a new active call in a project and register the creator as its first participant.}
 
-\textbf{Request \code{data} fields:} \code{project\_id} (int $\ge 1$, required); \code{operation\_id} (36-char UUID, required).
+\textbf{Request \code{data} fields:} \code{project\_id} (int $\ge 1$, required).
 
 \textbf{SFU behavior:} When \code{-S} is configured, the server releases \code{db\_lock} via \code{req\_abort()} before calling \code{sfu\_create\_room()}, then re-acquires the transaction to commit the call row (destroying the SFU room on race or DB error). When \code{-S} is omitted, a local room ID \code{room-<pid>-<8hex>} is generated.
 
@@ -67,14 +68,14 @@ the browser bridge by default, or through an optional Janus VideoRoom SFU enable
 
 \textbf{Push \code{EVENT}:} \code{CALL\_STARTED} pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{NOT\_FOUND} (project missing); \code{PERMISSION\_DENIED} (not a member); \code{INVALID\_REQUEST} (project already has an \code{ACTIVE} call); \code{SFU\_UNAVAILABLE} (configured Janus SFU unreachable or failed to create room); \code{BUSY} (64 active calls reached).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND} (project missing); \code{PERMISSION\_DENIED} (not a member); \code{INVALID\_REQUEST} (project already has an \code{ACTIVE} call); \code{SFU\_UNAVAILABLE} (configured Janus SFU unreachable or failed to create room); \code{BUSY} (64 active calls reached).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":33,"type":"CREATE_CALL","data":{"project_id":1,"operation_id":"66666666-6666-4666-8666-000000000001"}}
+REQ: {"kind":"REQ","id":33,"type":"CREATE_CALL","data":{"project_id":1}}
 RES: {"kind":"RES","id":33,"status":"OK","data":{"call_id":1,"project_id":1,"sfu_room_id":"room-1-a1b2c3d4","pc_id":"pc-1-1","ice_servers":[{"urls":"stun:stun.l.google.com:19302"}],"negotiation_role":"offerer"}}
 \end{lstlisting}
 
-\reqheader{JOIN\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Join an active call, receive a unique \code{pc\_id} and the full participant list.}
+\reqheader{JOIN\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Join an active call, receive a unique \code{pc\_id} and the full participant list.}
 
 \textbf{Request \code{data} fields:} \code{call\_id} (int $\ge 1$, required).
 
@@ -92,7 +93,7 @@ REQ: {"kind":"REQ","id":34,"type":"JOIN_CALL","data":{"call_id":1}}
 RES: {"kind":"RES","id":34,"status":"OK","data":{"call_id":1,"project_id":1,"sfu_room_id":"room-1-a1b2c3d4","pc_id":"pc-1-2","ice_servers":[{"urls":"stun:stun.l.google.com:19302"}],"negotiation_role":"answerer","participants":[...]}}
 \end{lstlisting}
 
-\reqheader{LEAVE\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Active Call Participant}{\badgeRead}{Voluntarily leave an active call (call remains \code{ACTIVE} for remaining peers).}
+\reqheader{LEAVE\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Active Call Participant}{\badgeMut}{Voluntarily leave an active call (call remains \code{ACTIVE} for remaining peers).}
 
 \textbf{Request \code{data} fields:} \code{call\_id} (int $\ge 1$, required).
 
@@ -107,7 +108,7 @@ REQ: {"kind":"REQ","id":35,"type":"LEAVE_CALL","data":{"call_id":1}}
 RES: {"kind":"RES","id":35,"status":"OK","data":{"call_id":1,"status":"LEFT"}}
 \end{lstlisting}
 
-\reqheader{END\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Project \code{OWNER} Only}{\badgeRead}{Permanently terminate an active call, detach all participants, and destroy any SFU room.}
+\reqheader{END\_CALL}{\badgeMain}{\code{NEED\_LOGIN} + Project \code{OWNER} Only}{\badgeMut}{Permanently terminate an active call, detach all participants, and destroy any SFU room.}
 
 \textbf{Request \code{data} fields:} \code{call\_id} (int $\ge 1$, required).
 
@@ -135,7 +136,7 @@ REQ: {"kind":"REQ","id":37,"type":"GET_ACTIVE_CALL","data":{"project_id":1}}
 RES: {"kind":"RES","id":37,"status":"OK","data":{"project_id":1,"call":{"call_id":1,"project_id":1,"created_by":1,"sfu_room_id":"room-1-a1b2c3d4","status":"ACTIVE","created_at":"2026-12-28T05:15:00Z","participants":[...]}}}
 \end{lstlisting}
 
-\reqheader{RTC\_DESCRIPTION}{\badgeMain{} ($\le 256$ KiB)}{\code{NEED\_LOGIN} + Bound Call Participant}{\badgeRead}{Relay a WebRTC SDP offer or answer to a specific peer (\code{target\_pc\_id}) or all other call peers.}
+\reqheader{RTC\_DESCRIPTION}{\badgeMain{} ($\le 256$ KiB)}{\code{NEED\_LOGIN} + Bound Call Participant}{\badgeSignal}{Relay a WebRTC SDP offer or answer to a specific peer (\code{target\_pc\_id}) or all other call peers.}
 
 \textbf{Request \code{data} fields:}
 
@@ -153,14 +154,14 @@ RES: {"kind":"RES","id":37,"status":"OK","data":{"project_id":1,"call":{"call_id
 
 \textbf{Ordering \& State:} Transitions sender participant state from \code{"CONNECTING"} to \code{"JOINED"}. Sends \code{RES OK \{"accepted": true\}} \emph{before} forwarding \code{EVENT RTC\_DESCRIPTION} to target peer(s).
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{CALL\_NOT\_ACTIVE}; \code{INVALID\_SIGNAL} (invalid \code{description.type}/empty \code{sdp}, \code{pc\_id} not bound to caller, or \code{target\_pc\_id} not in call); \code{MESSAGE\_TOO\_LARGE} ($>256$~KiB, closes socket).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{CALL\_NOT\_ACTIVE}; \code{INVALID\_SIGNAL} (invalid \code{description.type} or empty \code{sdp}, \code{pc\_id} not bound to caller, or \code{target\_pc\_id} not in call); \code{MESSAGE\_TOO\_LARGE} ($>256$~KiB, closes socket).
 
 \begin{lstlisting}
 REQ: {"kind":"REQ","id":38,"type":"RTC_DESCRIPTION","data":{"call_id":1,"pc_id":"pc-1-2","target_pc_id":"pc-1-1","negotiation_id":"neg-1","description":{"type":"offer","sdp":"v=0\r\no=- ... \r\n"}}}
 RES: {"kind":"RES","id":38,"status":"OK","data":{"accepted":true}}
 \end{lstlisting}
 
-\reqheader{ICE\_CANDIDATE}{\badgeMain}{\code{NEED\_LOGIN} + Bound Call Participant}{\badgeRead}{Relay a trickle-ICE candidate object or \code{null} end-of-candidates marker to peer(s).}
+\reqheader{ICE\_CANDIDATE}{\badgeMain}{\code{NEED\_LOGIN} + Bound Call Participant}{\badgeSignal}{Relay a trickle-ICE candidate object or \code{null} end-of-candidates marker to peer(s).}
 
 \textbf{Request \code{data} fields:}
 
@@ -175,7 +176,7 @@ RES: {"kind":"RES","id":38,"status":"OK","data":{"accepted":true}}
 
 \textbf{Response \code{OK data}:} \code{\{"accepted": true\}}, followed by \code{EVENT ICE\_CANDIDATE} to target peer(s).
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{CALL\_NOT\_ACTIVE}; \code{INVALID\_SIGNAL} (\code{candidate} missing/non-object-non-null, missing \code{candidate.candidate} string, unbound \code{pc\_id}, or unknown \code{target\_pc\_id}).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{CALL\_NOT\_ACTIVE}; \code{INVALID\_SIGNAL} (\code{candidate} missing or neither object nor \code{null}, missing \code{candidate.candidate} string, unbound \code{pc\_id}, or unknown \code{target\_pc\_id}).
 
 \begin{lstlisting}
 REQ: {"kind":"REQ","id":39,"type":"ICE_CANDIDATE","data":{"call_id":1,"pc_id":"pc-1-2","target_pc_id":"pc-1-1","negotiation_id":"neg-1","candidate":{"candidate":"candidate:1 1 UDP 2122252543 192.168.1.5 54321 typ host","sdpMid":"0","sdpMLineIndex":0}}}

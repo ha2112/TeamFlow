@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Protocol Specification: Liveness, Authentication, Projects, and Invitations (REQ \#1--\#11)}
+\chaptermark{REQ \#1--\#11: Auth \& Projects}
 \label{ch:req-auth}
 % =============================================================================
 
@@ -33,7 +34,7 @@ RES: {"kind":"RES","id":1,"status":"OK","data":{"server_time":"2026-12-28T10:00:
 % -----------------------------------------------------------------------------
 \section{Account Authentication (\texttt{server/h\_auth.c})}
 
-\reqheader{REGISTER}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeRead}{Create a new user account with PBKDF2-HMAC-SHA256 password hashing.}
+\reqheader{REGISTER}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeMut}{Create a new user account with PBKDF2-HMAC-SHA256 password hashing.}
 
 \textbf{Request \code{data} fields:}
 
@@ -41,7 +42,7 @@ RES: {"kind":"RES","id":1,"status":"OK","data":{"server_time":"2026-12-28T10:00:
   \toprule
   \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
   \midrule
-  \code{username} & string & Required & 3--32 UTF-8 chars; \kw{MUST NOT} contain bytes $\le \text{0x20}$ or \text{0x7F}. \\
+  \code{username} & string & Required & 3--32 UTF-8 chars; \kw{MUST NOT} contain bytes $\le$~\code{0x20} or \code{0x7F}. \\
   \code{password} & string & Required & 8--128 UTF-8 chars. Hashed outside \code{db\_lock} (100{,}000 PBKDF2 rounds). \\
   \bottomrule
 \end{tabularx}
@@ -63,7 +64,7 @@ RES: {"kind":"RES","id":2,"status":"OK","data":{"user_id":1}}
 ERR: {"kind":"RES","id":5,"status":"ERROR","error":{"code":"USERNAME_TAKEN","message":"username already exists"}}
 \end{lstlisting}
 
-\reqheader{LOGIN}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeRead}{Authenticate a \code{GUEST} main socket and transition it to \code{AUTHENTICATED}.}
+\reqheader{LOGIN}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeMut}{Authenticate a \code{GUEST} main socket and transition it to \code{AUTHENTICATED}.}
 
 \textbf{Request \code{data} fields:}
 
@@ -92,7 +93,7 @@ RES: {"kind":"RES","id":3,"status":"OK","data":{"user_id":1,"username":"alice"}}
 ERR: {"kind":"RES","id":4,"status":"ERROR","error":{"code":"INVALID_CREDENTIALS","message":"invalid username or password"}}
 \end{lstlisting}
 
-\reqheader{LOGOUT}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeRead}{End the authenticated session and return the main socket to \code{GUEST}.}
+\reqheader{LOGOUT}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeMut}{End the authenticated session and return the main socket to \code{GUEST}.}
 
 \textbf{Request \code{data}:} Empty object \code{\{\}}. \quad \textbf{Response \code{OK data}:} Empty object \code{\{\}}.
 
@@ -164,16 +165,15 @@ RES: {"kind":"RES","id":6,"status":"OK","data":{"project_id":1,"members":[{"user
   \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
   \midrule
   \code{name} & string & Required & 1--100 UTF-8 characters. \\
-  \code{operation\_id} & string & Required & 36-char UUID string for 24-hour idempotency. \\
   \bottomrule
 \end{tabularx}
 
 \textbf{Response \code{OK data}:} \code{\{"project\_id": <int>\}}. \quad \textbf{Push \code{EVENT}s:} None.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad \code{name} or missing/malformed \code{operation\_id}); \code{IDEMPOTENCY\_CONFLICT} (\code{operation\_id} reused with different payload/user/type).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad \code{name}).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":7,"type":"CREATE_PROJECT","data":{"name":"TeamFlow Release","operation_id":"11111111-1111-4111-8111-000000000001"}}
+REQ: {"kind":"REQ","id":7,"type":"CREATE_PROJECT","data":{"name":"TeamFlow Release"}}
 RES: {"kind":"RES","id":7,"status":"OK","data":{"project_id":1}}
 \end{lstlisting}
 
@@ -188,7 +188,6 @@ RES: {"kind":"RES","id":7,"status":"OK","data":{"project_id":1}}
   \code{project\_id} & integer & Required & Positive integer $\ge 1$. \\
   \code{user\_id} & integer & Conditional & Positive integer $\ge 1$. At least one of \code{user\_id} or \code{username} \kw{MUST} be provided. If both are present, \code{user\_id} takes precedence. \\
   \code{username} & string & Conditional & 1--32 UTF-8 chars; resolved to \code{users.id} \emph{after} verifying caller is project owner. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -198,14 +197,14 @@ RES: {"kind":"RES","id":7,"status":"OK","data":{"project_id":1}}
 
 \textbf{Error cases:}
 \begin{itemize}[leftmargin=2em,itemsep=1pt]
-  \item \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}.
+  \item \code{NOT\_LOGGED\_IN}.
   \item \code{NOT\_FOUND}: Project does not exist, or target \code{user\_id}/\code{username} does not exist.
   \item \code{PERMISSION\_DENIED}: Caller is not the project \code{OWNER} (checked \emph{before} target user lookup to prevent username enumeration).
   \item \code{INVALID\_REQUEST}: Neither \code{user\_id} nor \code{username} supplied, target is already a member, or target already has a \code{PENDING} invitation for this project.
 \end{itemize}
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":8,"type":"INVITE_MEMBER","data":{"project_id":1,"username":"bob","operation_id":"11111111-1111-4111-8111-000000000002"}}
+REQ: {"kind":"REQ","id":8,"type":"INVITE_MEMBER","data":{"project_id":1,"username":"bob"}}
 RES: {"kind":"RES","id":8,"status":"OK","data":{"invitation_id":1,"status":"PENDING"}}
 \end{lstlisting}
 
@@ -236,7 +235,6 @@ RES: {"kind":"RES","id":9,"status":"OK","data":{"invitations":[{"invitation_id":
   \midrule
   \code{invitation\_id} & integer & Required & Positive integer $\ge 1$. \\
   \code{accept} & boolean & Required & \code{true} (accepts \& inserts \code{MEMBER} row in one transaction) or \code{false} (declines). \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -246,12 +244,12 @@ RES: {"kind":"RES","id":9,"status":"OK","data":{"invitations":[{"invitation_id":
 
 \textbf{Error cases:}
 \begin{itemize}[leftmargin=2em,itemsep=1pt]
-  \item \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST} (missing/non-boolean \code{accept} or invalid \code{invitation\_id}).
+  \item \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (missing/non-boolean \code{accept} or invalid \code{invitation\_id}).
   \item \code{NOT\_FOUND}: Invitation does not exist \emph{or} belongs to another user (identical response prevents leaking invitation existence).
   \item \code{INVITATION\_NOT\_PENDING}: Invitation was already \code{ACCEPTED} or \code{DECLINED}.
 \end{itemize}
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":10,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"22222222-2222-4222-8222-000000000001"}}
+REQ: {"kind":"REQ","id":10,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}
 RES: {"kind":"RES","id":10,"status":"OK","data":{"project_id":1,"status":"ACCEPTED"}}
 \end{lstlisting}

@@ -1,9 +1,10 @@
 % =============================================================================
 \chapter{Verification Matrix, Deployment Topology, and Protocol Quick Index}
+\chaptermark{Verification, Deployment \& Quick Index}
 \label{ch:verification}
 % =============================================================================
 
-\section{Automated Verification Summary (251 / 251 Checks Passing)}
+\section{Automated Verification Summary (239 / 239 Checks Passing)}
 All C11 binaries (\code{server/server}, \code{client/client}, \code{tools/rawclient},
 \code{tests/test\_frame}) compile with \textbf{0 warnings} under
 \code{-std=c11 -Wall -Wextra -O2 -g} (verified on Linux GCC~15.2.0, SQLite~3.46.1,
@@ -12,29 +13,29 @@ runs all 14 end-to-end suites summarized in Table~\ref{tab:tests}.
 
 \begin{table}[htbp]
   \centering
-  \caption{Automated test suite verification matrix (14 suites, 251 checks total).}
+  \caption{Automated test suite verification matrix (14 suites, 239 checks total).}
   \label{tab:tests}
   \small
   \begin{tabularx}{\textwidth}{@{}L{0.5cm}L{3.7cm}cY@{}}
     \toprule
     \textbf{\#} & \textbf{Suite} & \textbf{Checks} & \textbf{Protocol Cases Verified} \\
     \midrule
-    1 & \code{test\_schema.sh} & 13 & SQLite FKs \& CHECKs: assignee membership, dates, task status, duplicates, 10~MiB cap, self-DM. \\
+    1 & \code{test\_schema.sh} & 12 & SQLite FKs \& CHECKs: assignee membership, dates, task status, duplicates, 10~MiB cap, self-DM. \\
     2 & \code{test\_frame} & 15 & Incremental framing: split header/body, coalesced frames, 1-byte feed, $N=0$/$256$~KiB+1 reject, byte-exact \code{[RECV]}. \\
     3 & \code{test\_net.sh} & 23 & \code{PING}, wire-byte equality, error keep/close policies, 2000-frame flood isolation ($<0.5$~s), \code{kill -9} cleanup, \code{BUSY}. \\
-    4 & \code{test\_m2.sh} & 54 & Auth/PBKDF2/log redaction, projects/invites/events, tasks, \code{VERSION\_CONFLICT}, \code{operation\_id} replay/conflict, CLI. \\
-    5 & \code{test\_m3\_chat.sh} & 13 & 3-member group chat push, \code{after\_message\_id}, idempotency, outsider isolation, CLI dedup. \\
-    6 & \code{test\_m3\_comments.sh} & 11 & Task comments, \code{COMMENT\_ADDED} push, missing task \code{NOT\_FOUND}, ACL, CLI dedup. \\
-    7 & \code{test\_m3\_dm.sh} & 13 & 2-way 1-to-1 DM, \code{after\_message\_id}, self-DM/unknown user, strict 3rd-party privacy isolation. \\
+    4 & \code{test\_m2.sh} & 50 & Auth/PBKDF2/log redaction, projects/invites/events, tasks, \code{VERSION\_CONFLICT}, CLI. \\
+    5 & \code{test\_m3\_chat.sh} & 11 & 3-member group chat push, \code{after\_message\_id}, outsider isolation, CLI dedup. \\
+    6 & \code{test\_m3\_comments.sh} & 9 & Task comments, \code{COMMENT\_ADDED} push, missing task \code{NOT\_FOUND}, ACL, CLI dedup. \\
+    7 & \code{test\_m3\_dm.sh} & 11 & 2-way 1-to-1 DM, \code{after\_message\_id}, self-DM/unknown user, strict 3rd-party privacy isolation. \\
     8 & \code{test\_m3\_gantt.sh} & 4 & ASCII Gantt date span \& status symbols, live auto-refresh on \code{TASK\_UPDATED}, \code{gantt off}. \\
     9 & \code{test\_m3\_file.sh} & 23 & 10~MiB \& 0-byte SHA-256 round-trip, concurrent \code{GET\_TASKS} ($<1$~s) during upload, \code{../} defense, bad chunk/Base64/size, \code{CANCEL\_UPLOAD}, \code{LOGOUT} revoke, \code{-T 1} expiry. \\
-    10 & \code{test\_m4\_calls.sh} & 20 & Call lifecycle, $>64$~KiB SDP relay, ICE object/\code{null}, \code{INVALID\_SIGNAL}, disconnect auto-leave, \code{CALL\_NOT\_ACTIVE}, Janus SFU HTTP create/destroy \& \code{SFU\_UNAVAILABLE}. \\
+    10 & \code{test\_m4\_calls.sh} & 19 & Call lifecycle, $>64$~KiB SDP relay, ICE object/\code{null}, \code{INVALID\_SIGNAL}, disconnect auto-leave, \code{CALL\_NOT\_ACTIVE}, Janus SFU HTTP create/destroy \& \code{SFU\_UNAVAILABLE}. \\
     11 & \code{test\_m4\_bridge.sh} & 19 & React SPA serving + route fallback, \code{INVITE\_MEMBER} by username, 5-stage statuses + \code{COMPLETE\_SPRINT} carry-over, WS separate-socket upload/download + \code{GET\_TASK.files[]}, $>64$~KiB SDP/ICE WS relay, WS Ping/Pong, redacted \code{--log-file}, WSS $\rightarrow$ TLS. \\
     12 & \code{test\_m4\_tls.sh} & 6 & \code{openssl s\_client}, TLS auth/chat + 1~MiB TLS file socket, wire capture 0 plaintext, untrusted CA reject, \code{--insecure}, pipelined 5-frame \code{SSL\_pending()}. \\
-    13 & \code{test\_m4\_reconnect.sh} & 5 & Kill+restart auto-reconnect, automatic re-\code{LOGIN}, queued mutation retry dedup, \code{after\_message\_id} catch-up, silent-server PING timeout. \\
+    13 & \code{test\_m4\_reconnect.sh} & 5 & Kill+restart auto-reconnect, automatic re-\code{LOGIN}, queued mutation retry, \code{after\_message\_id} catch-up, silent-server PING timeout. \\
     14 & \code{test\_acl.sh} & 32 & All 32 protected guest actions (\code{NOT\_LOGGED\_IN}), outsider sweep (0 leaks, 0 \code{EVENT}s), non-owner \code{INVITE\_MEMBER} \& \code{END\_CALL}. \\
     \midrule
-    & \textbf{Total (\code{make test})} & \textbf{251} & \textbf{251 / 251 PASS, 0 compiler warnings} \\
+    & \textbf{Total (\code{make test})} & \textbf{239} & \textbf{239 / 239 PASS, 0 compiler warnings} \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -56,7 +57,7 @@ python3 tools/call_bridge.py --listen 0.0.0.0 --http-port 8080 \
         clients connect directly via \code{./client/client --tls --ca cert.pem 192.168.43.10 3000}.
 \end{itemize}
 
-\section{Complete Quick-Reference Index (All 39 REQ, 20 EVENT, 23 ERROR)}
+\section{Complete Quick-Reference Index (All 39 REQ, 20 EVENT, 22 ERROR)}
 \begin{table}[htbp]
   \centering
   \caption{Master quick-reference index of all 39 client request types (\code{server/dispatch.c}).}
@@ -73,32 +74,32 @@ python3 tools/call_bridge.py --listen 0.0.0.0 --http-port 8080 \
     5  & \code{LIST\_PROJECTS} & \code{NEED\_LOGIN} & \code{h\_project.c} & --- \\
     6  & \code{GET\_PROJECT} & \code{NEED\_LOGIN} & \code{h\_project.c} & --- \\
     7  & \code{GET\_PROJECT\_MEMBERS} & \code{NEED\_LOGIN} & \code{h\_project.c} & --- \\
-    8  & \code{CREATE\_PROJECT} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_project.c} & --- \\
-    9  & \code{INVITE\_MEMBER} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_project.c} & \code{INVITATION\_CREATED} (invitee) \\
+    8  & \code{CREATE\_PROJECT} & \code{NEED\_LOGIN} & \code{h\_project.c} & --- \\
+    9  & \code{INVITE\_MEMBER} & \code{NEED\_LOGIN} & \code{h\_project.c} & \code{INVITATION\_CREATED} (invitee) \\
     10 & \code{LIST\_INVITATIONS} & \code{NEED\_LOGIN} & \code{h\_project.c} & --- \\
-    11 & \code{RESPOND\_INVITE} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_project.c} & \code{MEMBER\_JOINED} (if accept) \\
-    12 & \code{CREATE\_TASK} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_task.c} & \code{TASK\_CREATED} \\
-    13 & \code{UPDATE\_TASK} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_task.c} & \code{TASK\_UPDATED} \\
-    14 & \code{SET\_TASK\_STATUS} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_task.c} & \code{TASK\_UPDATED} \\
+    11 & \code{RESPOND\_INVITE} & \code{NEED\_LOGIN} & \code{h\_project.c} & \code{MEMBER\_JOINED} (if accept) \\
+    12 & \code{CREATE\_TASK} & \code{NEED\_LOGIN} & \code{h\_task.c} & \code{TASK\_CREATED} \\
+    13 & \code{UPDATE\_TASK} & \code{NEED\_LOGIN} & \code{h\_task.c} & \code{TASK\_UPDATED} \\
+    14 & \code{SET\_TASK\_STATUS} & \code{NEED\_LOGIN} & \code{h\_task.c} & \code{TASK\_UPDATED} \\
     15 & \code{GET\_TASKS} & \code{NEED\_LOGIN} & \code{h\_task.c} & --- \\
     16 & \code{GET\_TASK} & \code{NEED\_LOGIN} & \code{h\_task.c} & --- \\
-    17 & \code{COMPLETE\_SPRINT} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_task.c} & \code{SPRINT\_COMPLETED} \\
-    18 & \code{SEND\_CHAT} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_chat.c} & \code{CHAT\_MESSAGE\_CREATED} \\
+    17 & \code{COMPLETE\_SPRINT} & \code{NEED\_LOGIN} & \code{h\_task.c} & \code{SPRINT\_COMPLETED} \\
+    18 & \code{SEND\_CHAT} & \code{NEED\_LOGIN} & \code{h\_chat.c} & \code{CHAT\_MESSAGE\_CREATED} \\
     19 & \code{GET\_CHAT\_HISTORY} & \code{NEED\_LOGIN} & \code{h\_chat.c} & --- \\
-    20 & \code{ADD\_COMMENT} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_comment.c} & \code{COMMENT\_ADDED} \\
+    20 & \code{ADD\_COMMENT} & \code{NEED\_LOGIN} & \code{h\_comment.c} & \code{COMMENT\_ADDED} \\
     21 & \code{GET\_COMMENTS} & \code{NEED\_LOGIN} & \code{h\_comment.c} & --- \\
-    22 & \code{SEND\_DM} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_dm.c} & \code{DM\_RECEIVED} (sender/recipient only) \\
+    22 & \code{SEND\_DM} & \code{NEED\_LOGIN} & \code{h\_dm.c} & \code{DM\_RECEIVED} (sender/recipient only) \\
     23 & \code{GET\_DM\_HISTORY} & \code{NEED\_LOGIN} & \code{h\_dm.c} & --- \\
-    24 & \code{UPLOAD\_FILE} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_file.c} & --- \\
+    24 & \code{UPLOAD\_FILE} & \code{NEED\_LOGIN} & \code{h\_file.c} & --- \\
     25 & \code{GET\_TRANSFER\_STATUS} & \code{NEED\_LOGIN} & \code{h\_file.c} & --- \\
     26 & \code{BIND\_TRANSFER} & \code{FILE\_BIND} & \code{h\_file.c} & --- \\
     27 & \code{FILE\_CHUNK} & \code{FILE\_UPLOAD} & \code{h\_file.c} & --- \\
-    28 & \code{FINISH\_UPLOAD} & \code{UPLOAD\_OR\_MAIN | NEED\_OP} & \code{h\_file.c} & \code{FILE\_ATTACHED} \\
+    28 & \code{FINISH\_UPLOAD} & \code{UPLOAD\_OR\_MAIN} & \code{h\_file.c} & \code{FILE\_ATTACHED} \\
     29 & \code{CANCEL\_UPLOAD} & \code{UPLOAD\_OR\_MAIN} & \code{h\_file.c} & --- \\
     30 & \code{DOWNLOAD\_FILE} & \code{NEED\_LOGIN} & \code{h\_file.c} & --- \\
     31 & \code{BIND\_DOWNLOAD} & \code{FILE\_BIND} & \code{h\_file.c} & --- \\
     32 & \code{READ\_FILE} & \code{FILE\_DOWNLOAD} & \code{h\_file.c} & \code{FILE\_CHUNK}, \code{DOWNLOAD\_COMPLETE} / \code{TRANSFER\_FAILED} \\
-    33 & \code{CREATE\_CALL} & \code{NEED\_LOGIN | NEED\_OP} & \code{h\_call.c} & \code{CALL\_STARTED} \\
+    33 & \code{CREATE\_CALL} & \code{NEED\_LOGIN} & \code{h\_call.c} & \code{CALL\_STARTED} \\
     34 & \code{JOIN\_CALL} & \code{NEED\_LOGIN} & \code{h\_call.c} & \code{PARTICIPANT\_JOINED} \\
     35 & \code{LEAVE\_CALL} & \code{NEED\_LOGIN} & \code{h\_call.c} & \code{PARTICIPANT\_LEFT} \\
     36 & \code{END\_CALL} & \code{NEED\_LOGIN} & \code{h\_call.c} & \code{CALL\_ENDED} \\
@@ -112,7 +113,7 @@ python3 tools/call_bridge.py --listen 0.0.0.0 --http-port 8080 \
 \begin{normativebox}{Completeness Audit against \code{common/protocol.h}}
 \textbf{39 / 39} \code{TF\_REQ\_*} constants documented (Chapters~\ref{ch:req-auth}--\ref{ch:req-calls});
 \textbf{20 / 20} \code{TF\_EV\_*} constants documented (Chapter~\ref{ch:events});
-\textbf{23 / 23} \code{TF\_ERR\_*} constants documented (Chapter~\ref{ch:errors});
-\textbf{12 / 12} SQLite tables and \textbf{8 / 8} indexes documented (Chapter~\ref{ch:datamodel}).
+\textbf{22 / 22} \code{TF\_ERR\_*} constants documented (Chapter~\ref{ch:errors});
+\textbf{11 / 11} SQLite tables and \textbf{8 / 8} indexes documented (Chapter~\ref{ch:datamodel}).
 Zero protocol message types or error codes are omitted.
 \end{normativebox}

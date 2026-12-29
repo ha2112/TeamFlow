@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Exhaustive Server Push Event Catalog (All 20 EVENT Types)}
+\chaptermark{Push Event Catalog (20 EVENTs)}
 \label{ch:events}
 % =============================================================================
 
@@ -10,11 +11,10 @@ Unless otherwise noted, broadcast events follow two normative delivery rules enf
 \begin{enumerate}[leftmargin=2em,itemsep=1pt]
   \item \textbf{Commit-Before-Push:} Events are transmitted only \emph{after} the
         originating SQLite transaction commits and \code{RES OK} is sent to the requester.
-  \item \textbf{No Self-Echo \& No Replay Duplicates:} \code{session\_push()} skips the
+  \item \textbf{No Self-Echo:} \code{session\_push()} skips the
         requesting connection (\code{except = c}) so the requester relies on its own
         \code{RES OK} (while the requester's \emph{other} logged-in sessions still receive
-        the event). Replayed idempotent requests (\code{r->replayed == 1}) \kw{MUST NOT}
-        re-emit events.
+        the event).
 \end{enumerate}
 
 % -----------------------------------------------------------------------------

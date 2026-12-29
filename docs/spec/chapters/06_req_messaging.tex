@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Protocol Specification: Group Chat, Task Comments, and Direct Messages (REQ \#18--\#23)}
+\chaptermark{REQ \#18--\#23: Messaging}
 \label{ch:req-messaging}
 % =============================================================================
 
@@ -22,18 +23,17 @@ monotonic primary-key ordering and supports client-side display deduplication (b
   \midrule
   \code{project\_id} & integer & Required & Positive integer $\ge 1$; caller must be member. \\
   \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
 \textbf{Response \code{OK data}:} \code{\{"message\_id": <int>, "created\_at": "<utc>"\}}.
 
-\textbf{Push \code{EVENT}:} \code{CHAT\_MESSAGE\_CREATED} (\code{\{"project\_id": P, "message": ChatMessage\}}) pushed to all project members except the requesting connection. (On \code{operation\_id} replay, no duplicate event is pushed.)
+\textbf{Push \code{EVENT}:} \code{CHAT\_MESSAGE\_CREATED} (\code{\{"project\_id": P, "message": ChatMessage\}}) pushed to all project members except the requesting connection.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST} (empty or $>2000$ char \code{text}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (empty or $>2000$ char \code{text}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":18,"type":"SEND_CHAT","data":{"project_id":1,"text":"Demo checklist is ready!","operation_id":"44444444-4444-4444-8444-000000000001"}}
+REQ: {"kind":"REQ","id":18,"type":"SEND_CHAT","data":{"project_id":1,"text":"Demo checklist is ready!"}}
 RES: {"kind":"RES","id":18,"status":"OK","data":{"message_id":1,"created_at":"2026-12-28T05:05:00Z"}}
 \end{lstlisting}
 
@@ -72,7 +72,6 @@ RES: {"kind":"RES","id":19,"status":"OK","data":{"project_id":1,"messages":[{"me
   \midrule
   \code{task\_id} & integer & Required & Positive integer $\ge 1$; task's project is resolved on server. \\
   \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -80,10 +79,10 @@ RES: {"kind":"RES","id":19,"status":"OK","data":{"project_id":1,"messages":[{"me
 
 \textbf{Push \code{EVENT}:} \code{COMMENT\_ADDED} (\code{\{"project\_id": P, "task\_id": T, "comment": Comment\}}) pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND} (task does not exist); \code{PERMISSION\_DENIED} (caller not a member of the task's project).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND} (task does not exist); \code{PERMISSION\_DENIED} (caller not a member of the task's project).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":20,"type":"ADD_COMMENT","data":{"task_id":2,"text":"TLS verified across LAN.","operation_id":"44444444-4444-4444-8444-000000000002"}}
+REQ: {"kind":"REQ","id":20,"type":"ADD_COMMENT","data":{"task_id":2,"text":"TLS verified across LAN."}}
 RES: {"kind":"RES","id":20,"status":"OK","data":{"comment_id":1,"created_at":"2026-12-28T05:06:00Z"}}
 \end{lstlisting}
 
@@ -113,7 +112,6 @@ RES: {"kind":"RES","id":21,"status":"OK","data":{"task_id":2,"comments":[{"comme
   \midrule
   \code{recipient\_id} & integer & Required & Positive integer $\ge 1$; \kw{MUST NOT} equal caller's \code{user\_id}; target user must exist. \\
   \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -121,10 +119,10 @@ RES: {"kind":"RES","id":21,"status":"OK","data":{"task_id":2,"comments":[{"comme
 
 \textbf{Push \code{EVENT}:} \code{DM\_RECEIVED} (\code{\{"message": DirectMessage\}}) pushed \textbf{exclusively} to \code{\{sender\_id, recipient\_id\}} (skipping the requesting connection, so the sender's other devices stay synchronized while zero third parties ever receive the event).
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST} (bad fields or \code{recipient\_id == caller}); \code{NOT\_FOUND} (target user does not exist).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad fields or \code{recipient\_id == caller}); \code{NOT\_FOUND} (target user does not exist).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":22,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private note for Bob.","operation_id":"44444444-4444-4444-8444-000000000003"}}
+REQ: {"kind":"REQ","id":22,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private note for Bob."}}
 RES: {"kind":"RES","id":22,"status":"OK","data":{"message_id":1,"created_at":"2026-12-28T05:07:00Z"}}
 \end{lstlisting}
 

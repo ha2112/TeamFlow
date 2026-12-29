@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Protocol Specification: Tasks, 5-Stage Workflow, and Sprints (REQ \#12--\#17)}
+\chaptermark{REQ \#12--\#17: Tasks \& Sprints}
 \label{ch:req-tasks}
 % =============================================================================
 
@@ -44,7 +45,6 @@ are nullable JSON values (\code{null} when unset).
   \code{start\_date} & str | null & Optional & Valid Gregorian \code{YYYY-MM-DD} or \code{null}. \\
   \code{due\_date} & str | null & Optional & Valid Gregorian \code{YYYY-MM-DD} or \code{null}; if both set, \code{start\_date <= due\_date}. \\
   \code{sprint\_num} & integer & Optional & Positive integer $\ge 1$; when omitted, defaults to the project's current \code{ACTIVE} sprint. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -52,10 +52,10 @@ are nullable JSON values (\code{null} when unset).
 
 \textbf{Push \code{EVENT}:} \code{TASK\_CREATED} (\code{\{"project\_id": P, "task": Task\}}) pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{NOT\_FOUND} (project missing); \code{PERMISSION\_DENIED} (not a member); \code{INVALID\_REQUEST} (bad title/description/date/sprint\_num, \code{start\_date > due\_date}, or \code{assignee\_id} not a project member).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND} (project missing); \code{PERMISSION\_DENIED} (not a member); \code{INVALID\_REQUEST} (bad title/description/date/sprint\_num, \code{start\_date > due\_date}, or \code{assignee\_id} not a project member).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":11,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"start_date":"2026-12-27","due_date":"2026-12-31","operation_id":"11111111-1111-4111-8111-000000000003"}}
+REQ: {"kind":"REQ","id":11,"type":"CREATE_TASK","data":{"project_id":1,"title":"Write protocol","assignee_id":2,"start_date":"2026-12-27","due_date":"2026-12-31"}}
 RES: {"kind":"RES","id":11,"status":"OK","data":{"task_id":1,"version":1}}
 \end{lstlisting}
 
@@ -70,7 +70,6 @@ RES: {"kind":"RES","id":11,"status":"OK","data":{"task_id":1,"version":1}}
   \code{task\_id} & integer & Required & Positive integer $\ge 1$. \\
   \code{expected\_version} & integer & Required & Positive integer matching current stored \code{tasks.version}. \\
   \code{patch} & object & Required & Non-empty object containing only keys from \{\code{title}, \code{description}, \code{assignee\_id}, \code{start\_date}, \code{due\_date}, \code{sprint\_num}\}. \code{status} is \textbf{explicitly forbidden} here (must use \code{SET\_TASK\_STATUS}). \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -80,10 +79,10 @@ RES: {"kind":"RES","id":11,"status":"OK","data":{"task_id":1,"version":1}}
 
 \textbf{Push \code{EVENT}:} \code{TASK\_UPDATED} (\code{\{"project\_id": P, "task\_id": T, "task": Task, "version": V\}}) pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{NOT\_FOUND} (task missing); \code{PERMISSION\_DENIED} (not a project member); \code{VERSION\_CONFLICT} (\code{expected\_version != current\_version}); \code{INVALID\_REQUEST} (empty patch, unknown/disallowed key such as \code{status}, bad field value, non-member assignee, or \code{start\_date > due\_date}).
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND} (task missing); \code{PERMISSION\_DENIED} (not a project member); \code{VERSION\_CONFLICT} (\code{expected\_version != current\_version}); \code{INVALID\_REQUEST} (empty patch, unknown/disallowed key such as \code{status}, bad field value, non-member assignee, or \code{start\_date > due\_date}).
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":12,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":2,"patch":{"title":"Write protocol spec"},"operation_id":"11111111-1111-4111-8111-000000000007"}}
+REQ: {"kind":"REQ","id":12,"type":"UPDATE_TASK","data":{"task_id":1,"expected_version":2,"patch":{"title":"Write protocol spec"}}}
 RES: {"kind":"RES","id":12,"status":"OK","data":{"task":{"task_id":1,"project_id":1,"title":"Write protocol spec","description":"","assignee_id":2,"status":"IN_PROGRESS","start_date":"2026-12-27","due_date":"2026-12-31","version":3,"created_at":"2026-12-28T05:00:00Z","sprint_num":1}}}
 \end{lstlisting}
 
@@ -98,7 +97,6 @@ RES: {"kind":"RES","id":12,"status":"OK","data":{"task":{"task_id":1,"project_id
   \code{task\_id} & integer & Required & Positive integer $\ge 1$. \\
   \code{expected\_version} & integer & Required & Positive integer matching current \code{tasks.version}. \\
   \code{status} & string & Required & \kw{MUST} be one of \code{"NOT\_STARTED"}, \code{"IN\_PROGRESS"}, \code{"IN\_REVIEW"}, \code{"PASSED"}, or \code{"COMPLETED"}. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -106,10 +104,10 @@ RES: {"kind":"RES","id":12,"status":"OK","data":{"task":{"task_id":1,"project_id
 
 \textbf{Push \code{EVENT}:} \code{TASK\_UPDATED} (\code{\{"project\_id": P, "task\_id": T, "status": S, "version": V\}}) pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST}; \code{INVALID\_STATUS} (any string outside the 5 enumerated statuses, e.g., \code{"DONE"}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{VERSION\_CONFLICT}.
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{INVALID\_STATUS} (any string outside the 5 enumerated statuses, e.g., \code{"DONE"}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}; \code{VERSION\_CONFLICT}.
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":13,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_REVIEW","expected_version":1,"operation_id":"22222222-2222-4222-8222-000000000003"}}
+REQ: {"kind":"REQ","id":13,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_REVIEW","expected_version":1}}
 RES: {"kind":"RES","id":13,"status":"OK","data":{"task_id":1,"status":"IN_REVIEW","version":2}}
 ERR: {"kind":"RES","id":14,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}
 \end{lstlisting}
@@ -155,7 +153,6 @@ RES: {"kind":"RES","id":16,"status":"OK","data":{"task":{...},"files":[{"file_id
   \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
   \midrule
   \code{project\_id} & integer & Required & Positive integer $\ge 1$; caller must be member. \\
-  \code{operation\_id} & string & Required & 36-char UUID string. \\
   \bottomrule
 \end{tabularx}
 
@@ -172,9 +169,9 @@ RES: {"kind":"RES","id":16,"status":"OK","data":{"task":{...},"files":[{"file_id
 
 \textbf{Push \code{EVENT}:} \code{SPRINT\_COMPLETED} (same payload) pushed to all project members except requester.
 
-\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{IDEMPOTENCY\_CONFLICT}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
 
 \begin{lstlisting}
-REQ: {"kind":"REQ","id":17,"type":"COMPLETE_SPRINT","data":{"project_id":1,"operation_id":"33333333-3333-4333-8333-000000000001"}}
+REQ: {"kind":"REQ","id":17,"type":"COMPLETE_SPRINT","data":{"project_id":1}}
 RES: {"kind":"RES","id":17,"status":"OK","data":{"project_id":1,"completed_sprint":1,"active_sprint":2,"completed_count":1,"carried_over_count":4,"sprints":[{"sprint_num":2,"name":"Sprint 2","status":"ACTIVE","created_at":"2026-12-28T05:10:00Z","completed_at":null},{"sprint_num":1,"name":"Sprint 1","status":"COMPLETED","created_at":"2026-12-28T05:00:00Z","completed_at":"2026-12-28T05:10:00Z"}]}}
 \end{lstlisting}

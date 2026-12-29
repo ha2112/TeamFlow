@@ -1,5 +1,6 @@
 % =============================================================================
 \chapter{Application Overview and System Architecture}
+\chaptermark{Overview \& Architecture}
 \label{ch:overview}
 % =============================================================================
 
@@ -18,10 +19,10 @@ This document is the \textbf{authoritative technical specification} of TeamFlow.
         (Chapter~\ref{ch:transport}).
   \item The \textbf{complete, exhaustive catalog} of all \textbf{39 client requests}
         (\code{REQ}), all \textbf{20 server push events} (\code{EVENT}), and all
-        \textbf{23 error codes} (\code{ERROR}), including every required/optional field,
+        \textbf{22 error codes} (\code{ERROR}), including every required/optional field,
         type, UTF-8 length bound, authorization check, state transition, wire JSON example,
         and error recovery policy (Chapters~\ref{ch:req-auth}--\ref{ch:errors}).
-  \item Verification evidence across 14 automated suites (251~checks) and the 2-machine
+  \item Verification evidence across 14 automated suites (239~checks) and the 2-machine
         deployment topology (Chapter~\ref{ch:verification}).
 \end{enumerate}
 
@@ -72,10 +73,10 @@ listening port (default \code{3000}):
         frames up to 256~KiB) and ICE (\code{ICE\_CANDIDATE}) relay, optional Janus
         VideoRoom SFU orchestration over HTTP (\code{-S}), and glare-free browser P2P mesh
         media (real webcam/mic or synthetic test camera).
-  \item \textbf{Reliability \& Observability:} 24-hour transactional \code{operation\_id}
-        idempotency, exponential-backoff auto-reconnect with automatic re-\code{LOGIN} and
-        catch-up resync, and byte-exact \code{[SEND]}/\code{[RECV]} wire frame logging on
-        both client and server (with password redaction in persisted log files).
+  \item \textbf{Reliability \& Observability:} Exponential-backoff auto-reconnect with
+        automatic re-\code{LOGIN} and \code{after\_message\_id} catch-up resync, plus
+        byte-exact \code{[SEND]}/\code{[RECV]} wire frame logging on both client and server
+        (with password redaction in persisted log files).
 \end{itemize}
 
 \section{User Roles and Authorization Model}
@@ -122,14 +123,14 @@ client, browser React SPA via the stdlib WebSocket bridge, and optional Janus SF
   ]
     % Clients (left)
     \node[box] (cli) {\textbf{C11 Terminal Client}\\\code{client/client}\\Main + File TCP/TLS\\ASCII Gantt, Reconnect};
-    \node[box, below=1.4cm of cli] (web) {\textbf{React Web Client}\\\code{web/} (Browser)\\Jira Sprints, Chat, DM,\\File Socket, WebRTC};
-    \node[darkbox, right=1.0cm of web, minimum width=2.9cm] (bridge) {\textbf{WS/HTTP Bridge}\\\code{call\_bridge.py}\\RFC~6455 WS/WSS\\$\leftrightarrow$ 4B+JSON TCP/TLS};
+    \node[box, below=1.5cm of cli] (web) {\textbf{React Web Client}\\\code{web/} (Browser)\\Jira Sprints, Chat, DM,\\File Socket, WebRTC};
+    \node[darkbox, right=1.35cm of web, minimum width=3.1cm] (bridge) {\textbf{WS/HTTP Bridge}\\\code{call\_bridge.py}\\RFC~6455 WS/WSS\\$\leftrightarrow$ 4B+JSON TCP/TLS};
 
-    % Server core (right)
-    \node[subbox, right=3.8cm of cli, yshift=0.5cm] (io) {\textbf{I/O Thread} (\code{net.c})\\\code{select()} + \code{SSL\_pending()}\\Per-conn \code{FrameBuf}};
+    % Server core (right — placed clearly to the right of bridge with dedicated routing gap)
+    \node[subbox, right=2.1cm of bridge, yshift=2.25cm] (io) {\textbf{I/O Thread} (\code{net.c})\\\code{select()} + \code{SSL\_pending()}\\Per-conn \code{FrameBuf}};
     \node[subbox, below=0.45cm of io] (pool) {\textbf{Bounded Queue \& Pool}\\\code{pool.c} (8 workers, Q=256)\\1 job/conn; \code{BUSY} backpressure};
     \node[subbox, below=0.45cm of pool] (disp) {\textbf{Dispatch \& Handlers}\\\code{dispatch.c} $\rightarrow$ \code{h\_*.c}\\39 \code{REQ}, 20 \code{EVENT}};
-    \node[subbox, below=0.45cm of disp] (store) {\textbf{SQLite~3 + File Storage}\\\code{db.c}, \code{storage/}, \code{server.log}\\12 tables, 24h \code{operations}};
+    \node[subbox, below=0.45cm of disp] (store) {\textbf{SQLite~3 + File Storage}\\\code{db.c}, \code{storage/}, \code{server.log}\\11 tables, 8 indexes};
 
     \begin{pgfonlayer}{background}
       \node[draw=tfnavy, fill=tflight, rounded corners=4pt, line width=1pt,
@@ -138,17 +139,17 @@ client, browser React SPA via the stdlib WebSocket bridge, and optional Janus SF
     \end{pgfonlayer}
 
     % Optional Janus SFU
-    \node[box, draw=tfpurple, fill=tfpurpleBg, below=0.8cm of srv, minimum width=3.5cm] (sfu) {\textbf{Optional Janus SFU} (\code{-S})\\HTTP VideoRoom API (\code{sfu.c})\\WebRTC Media (DTLS-SRTP/UDP)};
+    \node[box, draw=tfpurple, fill=tfpurpleBg, below=0.95cm of srv, minimum width=3.8cm] (sfu) {\textbf{Optional Janus SFU} (\code{-S})\\HTTP VideoRoom API (\code{sfu.c})\\WebRTC Media (DTLS-SRTP/UDP)};
 
-    % Arrows
+    % Arrows (cleanly routed without overlapping any node)
     \draw[darr] (cli.east) -- node[lbl, above]{4B+JSON (Main \& File)} (io.west);
     \draw[darr] (web.east) -- node[lbl, above]{HTTP/WS} (bridge.west);
-    \draw[darr] (bridge.east) |- node[lbl, pos=0.72, below]{1 TCP/TLS per WS} ($(io.west)+(0,-0.25)$);
+    \draw[darr] (bridge.east) -- ++(0.95cm,0) |- node[lbl, pos=0.25, align=center]{1 TCP/TLS\\per WS} ([yshift=-0.28cm]io.west);
     \draw[arr] (io) -- (pool);
     \draw[arr] (pool) -- (disp);
     \draw[darr] (disp) -- (store);
     \draw[darr, dashed, draw=tfpurple] (store.south) -- node[lbl, right]{HTTP POST (\code{-S})} (sfu.north);
-    \draw[darr, dotted, draw=tfgreen] (web.south) |- node[lbl, pos=0.75, below]{WebRTC DTLS-SRTP (P2P Mesh or SFU)} (sfu.west);
+    \draw[darr, dotted, draw=tfgreen] (web.south) |- node[lbl, pos=0.72, below]{WebRTC DTLS-SRTP (P2P Mesh or SFU)} (sfu.west);
   \end{tikzpicture}}
   \caption{TeamFlow end-to-end architecture: native C11 client, React web client via WebSocket bridge, multi-threaded C11 server, SQLite~3 storage, and optional Janus SFU.}
   \label{fig:arch}
@@ -199,9 +200,9 @@ the server (\code{server/}) enforces five architectural invariants:
     \textbf{Subsystem} & \textbf{Source Files} & \textbf{Responsibility} \\
     \midrule
     Shared Wire Layer & \code{common/protocol.h}, \code{frame.[ch]}, \code{util.[ch]}, \code{tls.[ch]}, \code{cJSON.[ch]} &
-      Wire constants, 4-byte BE framing + raw \code{[SEND]}/\code{[RECV]} printing, strict Base64/UUID/CSPRNG, OpenSSL TLS~1.2+ wrapper, JSON codec. \\
+      Wire constants, 4-byte BE framing + raw \code{[SEND]}/\code{[RECV]} printing, strict Base64/CSPRNG, OpenSSL TLS~1.2+ wrapper, JSON codec. \\
     Server Core & \code{server/main.c}, \code{net.[ch]}, \code{conn.[ch]}, \code{pool.[ch]}, \code{session.[ch]}, \code{db.[ch]}, \code{request.[ch]}, \code{dispatch.[ch]}, \code{log.[ch]}, \code{password.[ch]}, \code{sfu.[ch]} &
-      CLI options, \code{select()} + \code{SSL\_pending()} I/O loop, refcounted connections, bounded worker pool, session push registry, SQLite transaction + 24h idempotency, UTF-8/JSON router, redacted log file, PBKDF2-SHA256, Janus HTTP client. \\
+      CLI options, \code{select()} + \code{SSL\_pending()} I/O loop, refcounted connections, bounded worker pool, session push registry, SQLite transactions, UTF-8/JSON router, redacted log file, PBKDF2-SHA256, Janus HTTP client. \\
     Server Handlers & \code{server/h\_auth.c}, \code{h\_project.c}, \code{h\_task.c}, \code{h\_chat.c}, \code{h\_comment.c}, \code{h\_dm.c}, \code{h\_file.c}, \code{h\_call.c} &
       Business logic for all 39 \code{REQ} types and 20 \code{EVENT} types across accounts, projects, invites, tasks/sprints, chat, comments, DMs, file transfers, and calls. \\
     Native C11 Client & \code{client/main.c}, \code{conn.[ch]}, \code{render.[ch]}, \code{cli.[ch]}, \code{gantt.[ch]}, \code{transfer.[ch]} &

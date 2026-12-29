@@ -1,16 +1,17 @@
 % =============================================================================
 \chapter{Data Model, Constraints, and Protocol Limits}
+\chaptermark{Data Model \& Limits}
 \label{ch:datamodel}
 % =============================================================================
 
 \section{Relational Schema (\texttt{schema.sql})}
 All persistent application state resides in a single SQLite~3 database initialized from
 \code{schema.sql} on server startup. Foreign key enforcement (\code{PRAGMA foreign\_keys = ON})
-is enabled unconditionally. The schema comprises \textbf{12 tables} and \textbf{8 secondary
+is enabled unconditionally. The schema comprises \textbf{11 tables} and \textbf{8 secondary
 indexes}.
 
 \begin{longtable}{@{}L{2.9cm}L{6.1cm}L{6.1cm}@{}}
-  \caption{Complete SQLite~3 table catalog (all 12 tables in \code{schema.sql}).}
+  \caption{Complete SQLite~3 table catalog (all 11 tables in \code{schema.sql}).}
   \label{tab:schema} \\
   \toprule
   \textbf{Table} & \textbf{Columns \& Primary Key} & \textbf{Foreign Keys \& \code{CHECK} / \code{UNIQUE} Rules} \\
@@ -66,10 +67,6 @@ indexes}.
   \code{call\_sessions} &
     \code{id} (PK), \code{project\_id}, \code{created\_by}, \code{sfu\_room\_id}, \code{status}, \code{created\_at} &
     FKs to \code{projects(id)}, \code{users(id)}. \code{status IN ('ACTIVE','ENDED')}. \\
-  \midrule
-  \code{operations} &
-    \code{operation\_id} (PK), \code{user\_id}, \code{type}, \code{payload\_hash}, \code{result\_json}, \code{created\_at} &
-    FK to \code{users(id)}. Written in the same transaction as each successful mutation; pruned after 24~h. \\
 \end{longtable}
 
 \subsection{Secondary Indexes}
@@ -104,22 +101,20 @@ All string length limits count \textbf{UTF-8 Unicode code points} (\code{utf8\_c
     \code{TF\_FRAME\_NORMAL\_MAX} & \code{65{,}536} bytes (64~KiB) & Maximum payload for all non-SDP frames. \\
     \code{TF\_FRAME\_HARD\_MAX} & \code{262{,}144} bytes (256~KiB) & Hard frame ceiling; only \code{RTC\_DESCRIPTION} may exceed 64~KiB. \\
     \code{TF\_ID\_MAX} & $2^{53}-1$ & Safe IEEE-754 integer; request \code{id} and DB IDs \kw{MUST} be integers in $[1, 2^{53}-1]$. \\
-    \code{username} & 3--32 chars (register); 1--32 (login/invite) & On \code{REGISTER}, \kw{MUST NOT} contain ASCII $\le \text{0x20}$ (space/control) or \text{0x7F}. \\
+    \code{username} & 3--32 chars (register); 1--32 (login/invite) & On \code{REGISTER}, \kw{MUST NOT} contain ASCII $\le$~\code{0x20} (space/control) or \code{0x7F}. \\
     \code{password} & 8--128 chars (register); 1--128 (login) & Stored via PBKDF2-HMAC-SHA256 (100{,}000 rounds, 16-byte salt). \\
     \code{project.name} & 1--100 chars & Required non-empty UTF-8 string. \\
     \code{task.title} & 1--120 chars & Required non-empty UTF-8 string. \\
     \code{task.description} & 0--1{,}000 chars & Optional; defaults to empty string \code{""}. \\
     \code{chat} / \code{comment} / \code{dm} \code{text} & 1--2{,}000 chars & Required non-empty UTF-8 string. \\
-    \code{file\_name} & 1--255 chars & Display metadata only; \kw{MUST NOT} contain bytes $< \text{0x20}$ or \text{0x7F}. \\
+    \code{file\_name} & 1--255 chars & Display metadata only; \kw{MUST NOT} contain bytes $<$~\code{0x20} or \code{0x7F}. \\
     \code{TF\_FILE\_MAX} & \code{10{,}485{,}760} bytes (10~MiB) & 0-byte files are valid; $>10$~MiB rejected with \code{FILE\_TOO\_LARGE}. \\
     \code{TF\_CHUNK\_RAW\_MAX} & \code{32{,}768} bytes (32~KiB) & Raw chunk cap before strict Base64 encoding ($\le 43{,}692$ Base64 chars). \\
     \code{TF\_SHA256\_HEX\_LEN} & \code{64} hex chars & Lowercase hex SHA-256 digest of file content. \\
     \code{TF\_TRANSFER\_TOKEN\_TTL\_SEC} & \code{60} s (CLI \code{-T}) & Expiry window for transfer tokens and idle upload inactivity. \\
-    \code{TF\_OPERATION\_TTL\_SEC} & \code{86{,}400} s (24~h) & Retention window for \code{operations} deduplication records. \\
     \code{TF\_PING\_IDLE\_SEC} / \code{TIMEOUT} & \code{30} s / \code{90} s & Client idle \code{PING} interval and silent-server reconnect threshold. \\
     Date (\code{start\_date}, \code{due\_date}) & \code{YYYY-MM-DD} or \code{null} & Strictly validated Gregorian calendar date (leap-year aware; e.g., \code{2026-02-30} rejected). \\
     Timestamp (\code{created\_at}, etc.) & \code{YYYY-MM-DDTHH:MM:SSZ} & 20-character UTC ISO-8601 timestamp. \\
-    \code{operation\_id} & 36-char UUID string & Format \code{8-4-4-4-12} hex digits (\code{valid\_uuid()}); clients generate UUID v4. \\
     \bottomrule
   \end{tabularx}
 \end{table}
