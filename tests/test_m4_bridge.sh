@@ -362,6 +362,27 @@ tls_peer.close()
 ok("WSS bridge -> TLS TeamFlow server: PING, LOGIN, CREATE_CALL, END_CALL succeed",
    rp["status"] == "OK" and rl["status"] == "OK" and rc2["status"] == "OK" and re2.get("status") == "OK")
 
+# 4. One bad client must not freeze or kill the HTTPS bridge
+def tls_health(timeout=2):
+    try:
+        with urllib.request.urlopen(f"https://127.0.0.1:{tls_brg_port}/health", context=ctx, timeout=timeout) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+idle = socket.create_connection(("127.0.0.1", tls_brg_port))  # connects but never starts TLS
+time.sleep(0.2)
+ok("HTTPS bridge still answers while another client never starts TLS", tls_health())
+idle.close()
+time.sleep(0.2)
+
+rst = socket.create_connection(("127.0.0.1", tls_brg_port))
+rst.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close() sends RST
+time.sleep(0.2)
+rst.close()
+time.sleep(0.2)
+ok("HTTPS bridge survives a reset during the TLS handshake", tls_health())
+
 bad = False
 for name, passed in results:
     print(("PASS " if passed else "FAIL ") + name)

@@ -410,6 +410,18 @@ def handle_client(conn, addr, cfg):
             pass
 
 
+def serve_conn(conn, addr, cfg, https_ctx):
+    # TLS handshake runs here, not in the accept loop, so one bad client cannot block the others.
+    if https_ctx:
+        try:
+            conn.settimeout(10.0)
+            conn = https_ctx.wrap_socket(conn, server_side=True)
+        except OSError:  # includes ssl.SSLError
+            conn.close()
+            return
+    handle_client(conn, addr, cfg)
+
+
 def default_ui_dir():
     if os.path.isfile(os.path.join(DEFAULT_WEB_DIST, "index.html")):
         return DEFAULT_WEB_DIST
@@ -472,15 +484,7 @@ def main():
     try:
         while True:
             raw_conn, addr = srv.accept()
-            if https_ctx:
-                try:
-                    conn = https_ctx.wrap_socket(raw_conn, server_side=True)
-                except ssl.SSLError:
-                    raw_conn.close()
-                    continue
-            else:
-                conn = raw_conn
-            t = threading.Thread(target=handle_client, args=(conn, addr, cfg), daemon=True)
+            t = threading.Thread(target=serve_conn, args=(raw_conn, addr, cfg, https_ctx), daemon=True)
             t.start()
     except KeyboardInterrupt:
         pass
