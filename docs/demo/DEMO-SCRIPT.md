@@ -66,7 +66,7 @@ Start **alice** (T2) and **bob** (T3) with `./client/client 127.0.0.1 3000`:
 | 1 | T2 (alice) | `projects` | `ERROR NOT_LOGGED_IN` (guest guard) |
 | 2 | T2 (alice) | `register alice alicepass1` → `login alice alicepass1` | `OK user_id 1` (PBKDF2-SHA256 100k rounds) |
 | 3 | T3 (bob) | `register bob bobpass123` → `login bob bobpass123` | `OK user_id 2` |
-| 4 | T2 (alice) | `newproject TeamFlow Final` | `OK project_id 1` (UUID v4 `operation_id`) |
+| 4 | T2 (alice) | `newproject TeamFlow Final` | `OK project_id 1` |
 | 5 | T2 (alice) | `invite 1 2` | `OK PENDING`; **bob receives `EVENT INVITATION_CREATED`** |
 | 6 | T3 (bob) | `invites` → `accept 1` | `OK ACCEPTED`; **alice receives `EVENT MEMBER_JOINED`** |
 | 7 | T3 (bob) | `invite 1 1` | `ERROR PERMISSION_DENIED` (owner-only action) |
@@ -111,9 +111,9 @@ Shows only `"password":"***"` — console displays raw frames for protocol gradi
 
 ### 4A. Auto-Reconnect & Catch-Up (without restarting clients)
 1. In **T1**, press `Ctrl+C` to kill the server mid-session.
-2. In **T2 (alice)**, type `chat 1 Sent while server was down` → client prints `(queued SEND_CHAT for retry on reconnect with same operation_id)`.
+2. In **T2 (alice)**, type `chat 1 Sent while server was down` → client prints `(queued SEND_CHAT for retry on reconnect)`.
 3. In **T1**, restart `./server/server` (same DB).
-4. Within ~1–2 s, **T2** automatically prints `Reconnected`, re-runs `LOGIN`, retries the queued chat with the **same `operation_id`** (no duplicate), and triggers `RECONNECT RESYNC` (`LIST_PROJECTS`, `GET_TASKS`, `GET_CHAT_HISTORY` with `after_message_id`).
+4. Within ~1–2 s, **T2** automatically prints `Reconnected`, re-runs `LOGIN`, retries the queued chat, and triggers `RECONNECT RESYNC` (`LIST_PROJECTS`, `GET_TASKS`, `GET_CHAT_HISTORY` with `after_message_id`).
 
 ### 4B. TLS 1.2+ Encryption on Main & File Sockets
 1. Stop plaintext server and generate a throwaway demo certificate (T4):
@@ -132,29 +132,30 @@ Shows only `"password":"***"` — console displays raw frames for protocol gradi
    ```
    Log in as `alice`, send a chat or upload a file — both main and file sockets are TLS 1.2+ encrypted.
 
-### 4C. Live WebRTC Video Call (Browser Bridge)
-1. Start the WebRTC browser bridge pointing at the running TeamFlow server (T4):
+### 4C. Full Jira-Style React Web UI & Live WebRTC Video Call (Browser Bridge)
+1. Build the React Web UI once (if `web/dist/` is not yet built) and start the bridge pointing at the running TeamFlow server (T4):
    ```bash
+   make web
    # If server is running with TLS:
-   python3 tools/call_bridge.py --http-port 8080 --server-host 127.0.0.1 --server-port 3000 --tls --ca /tmp/tf-cert.pem
+   python3 tools/call_bridge.py --http-port 8080 --server-host 127.0.0.1 --server-port 3000 --tls --ca /tmp/tf-cert.pem --log-file bridge.log
 
    # Or if server is running plaintext:
-   # python3 tools/call_bridge.py --http-port 8080 --server-host 127.0.0.1 --server-port 3000
+   # python3 tools/call_bridge.py --http-port 8080 --server-host 127.0.0.1 --server-port 3000 --log-file bridge.log
    ```
 2. Open **http://127.0.0.1:8080** in **two Chrome/Edge windows** side by side:
-   - **Window 1**: log in as `alice` / `alicepass1`, select project `#1`, pick **Real Webcam & Mic** (or **Synthetic Test Camera** if on 1 laptop without 2 webcams), click **Start Call**.
-   - **Window 2**: log in as `bob` / `bobpass123`, select project `#1`, click **Join Active Call**.
-3. Point out:
-   - Both browser windows display live remote video + ICE badge turning `connected`.
-   - The **TeamFlow Wire Protocol Log** (and T1 server console) show real `CREATE_CALL`, `CALL_STARTED`, `JOIN_CALL`, `PARTICIPANT_JOINED`, `RTC_DESCRIPTION` (Offer & Answer), and `ICE_CANDIDATE` frames flowing over the exact TeamFlow protocol.
-   - Closing Window 2 triggers automatic `PARTICIPANT_LEFT` on Window 1; clicking **End Call** ends the session and notifies all members.
+   - **Window 1**: log in as `alice` / `alicepass1`, open project `#1`.
+   - **Window 2**: log in as `bob` / `bobpass123`, open project `#1` (and open the **Wire Protocol Log** drawer at the bottom to watch unaltered M1/M2 `[SEND]`/`[RECV]` frames live).
+3. Demonstrate the full workspace over the TeamFlow wire protocol:
+   - **Sprints & 5-stage workflow:** change a task status inline (`NOT_STARTED` → `IN_PROGRESS` → `IN_REVIEW` → `PASSED` → `COMPLETED`) and click **Complete Sprint** → `COMPLETED` tasks archive in Sprint 1 while unfinished tasks automatically carry over to Sprint 2 (`SPRINT_COMPLETED` pushed live to Window 2).
+   - **Task Drawer & Separate-Socket File Transfer:** open a task, attach a file (shows dedicated `FILE#` WebSocket + SHA-256 verification without blocking chat), and verify `GET_TASK.files[]` & `FILE_ATTACHED` on Window 2.
+   - **Live WebRTC Video Call:** in the Calls view, pick **Real Webcam & Mic** (or **Synthetic Test Camera** on a single laptop), click **Start Call** (Window 1) and **Join Active Call** (Window 2). Point out live remote video, ICE turning `connected`, and real `CREATE_CALL` / `JOIN_CALL` / `RTC_DESCRIPTION` / `ICE_CANDIDATE` frames in both the browser protocol console and T1 server console. Closing Window 2 pushes `PARTICIPANT_LEFT`; clicking **End Call** notifies all members.
 4. *(Optional SFU demo)* If Docker is running, run `docker compose up -d` and start `./server/server -S http://127.0.0.1:8088/janus` to demonstrate live Janus VideoRoom creation/destruction (`server/sfu.c`).
 
 ---
 
 ## Part 5 — Automated Test Suite Proof
 
-Run the full automated suite (14 suites, 244 checks) in one command:
+Run the full automated suite (14 suites, 239 checks) in one command:
 ```bash
 make test
 ```
