@@ -1,21 +1,5 @@
 // TeamFlow protocol constants and formatting helpers.
 
-export const MUTATION_TYPES = new Set([
-  'CREATE_PROJECT',
-  'INVITE_MEMBER',
-  'RESPOND_INVITE',
-  'CREATE_TASK',
-  'UPDATE_TASK',
-  'SET_TASK_STATUS',
-  'COMPLETE_SPRINT',
-  'SEND_CHAT',
-  'ADD_COMMENT',
-  'SEND_DM',
-  'UPLOAD_FILE',
-  'FINISH_UPLOAD',
-  'CREATE_CALL',
-]);
-
 export const TASK_STATUSES = [
   { id: 'NOT_STARTED', label: 'To Do', short: 'TO DO', tone: 'todo' },
   { id: 'IN_PROGRESS', label: 'In Progress', short: 'IN PROGRESS', tone: 'progress' },
@@ -26,22 +10,6 @@ export const TASK_STATUSES = [
 
 export const TF_FILE_MAX = 10 * 1024 * 1024;
 export const TF_CHUNK_RAW_MAX = 32 * 1024;
-
-export function uuidv4() {
-  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
-  }
-  const bytes = new Uint8Array(16);
-  if (globalThis.crypto && globalThis.crypto.getRandomValues) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 const utf8Encoder = new TextEncoder();
 

@@ -1,0 +1,186 @@
+% =============================================================================
+\chapter{Transport, Framing, Envelopes, and Connection Lifecycle}
+\chaptermark{Transport, Framing \& Lifecycle}
+\label{ch:transport}
+% =============================================================================
+
+\section{Transport Layer and TLS~1.2+}
+TeamFlow operates over \textbf{TCP} (IPv4, default port \code{3000}) with optional
+\textbf{TLS~1.2+} encryption via OpenSSL~3 (\code{common/tls.c}):
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Server TLS Activation:} Enabled when started with \code{-C cert.pem -K key.pem}.
+        Both main sessions and separate file-transfer sockets accept TLS on the same port.
+        The server enforces \code{TLS1\_2\_VERSION} minimum and performs a 2-second-bounded
+        \code{SSL\_accept()} handshake before switching the descriptor to \code{O\_NONBLOCK}.
+  \item \textbf{Client TLS Verification:} Enabled with \code{--tls} (system trust store),
+        \code{--ca cert.pem} (custom CA pinning, \code{SSL\_VERIFY\_PEER}), or
+        \code{--insecure} (testing only, \code{SSL\_VERIFY\_NONE}). SNI is sent for DNS
+        hostnames and omitted for literal IPv4 addresses.
+  \item \textbf{Pipelined TLS Record Handling (\code{SSL\_pending()}):} OpenSSL may decrypt
+        multiple protocol frames from a single TLS record into internal user-space buffers,
+        leaving the kernel socket unreadable to \code{select()}/\code{poll()}. Both the server
+        I/O loop (\code{server/net.c}) and client loops (\code{client/conn.c},
+        \code{client/transfer.c}) \kw{MUST} call \code{tls\_pending(ssl)} before blocking in
+        \code{select()}/\code{poll()} and immediately read buffered plaintext when
+        \code{SSL\_pending() > 0}.
+  \item \textbf{Browser WebSocket Bridge (\code{tools/call\_bridge.py}):} Exposes HTTP/HTTPS
+        static SPA serving and an RFC~6455 WebSocket endpoint at \code{/ws} (plus
+        \code{GET /health}). Each incoming browser WebSocket connection opens a
+        \textbf{dedicated 1-to-1 TCP/TLS connection} to \code{server/server}, translating
+        each WebSocket text frame verbatim to/from one 4-byte length-prefixed TeamFlow frame
+        (and answering RFC~6455 Ping \code{0x9} with Pong \code{0xA}). Because every
+        WebSocket maps to an independent backend socket, the React client runs file uploads
+        and downloads on true separate TCP/TLS file sockets.
+\end{itemize}
+
+\section{Binary Wire Framing}
+Every message sent in either direction is framed as a 4-byte unsigned big-endian length
+prefix immediately followed by exactly $N$ bytes of strict UTF-8 encoded JSON
+(Figure~\ref{fig:frame}).
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[font=\sffamily\footnotesize]
+    \draw[fill=tfsoft, draw=tfblue, line width=0.9pt] (0,0) rectangle (3.6,1.15);
+    \node[align=center, color=tfnavy] at (1.8,0.58) {\textbf{Length Header ($N$)}\\4 bytes, \code{uint32} Big-Endian};
+    \draw[fill=white, draw=tfnavy, line width=0.9pt] (3.6,0) rectangle (12.8,1.15);
+    \node[align=center, color=tfnavy] at (8.2,0.58) {\textbf{JSON Payload Body}\\Exactly $N$ bytes of strict UTF-8 JSON (no trailing NUL or newline)};
+    \draw[<->, color=tfslate] (0,-0.32) -- (3.6,-0.32) node[midway, below]{Bytes 0..3};
+    \draw[<->, color=tfslate] (3.6,-0.32) -- (12.8,-0.32) node[midway, below]{Bytes 4..$N+3$ \quad ($1 \le N \le 65{,}536$ normal;\; $\le 262{,}144$ for \code{RTC\_DESCRIPTION})};
+  \end{tikzpicture}
+  \caption{TeamFlow binary wire frame format (\code{common/frame.c}).}
+  \label{fig:frame}
+\end{figure}
+
+\subsection{Framing Validation Rules (\texttt{common/frame.c}, \texttt{server/dispatch.c})}
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Header bounds before body allocation:} Once 4 header bytes arrive, $N$ is
+        checked \emph{before} waiting for or allocating the payload:
+        \begin{itemize}[leftmargin=1.5em]
+          \item If $N = 0$: server logs \code{REJECTED}, sends best-effort
+                \code{EVENT PROTOCOL\_ERROR} (\code{code="PROTOCOL\_ERROR"}), and closes the
+                connection.
+          \item If $N > 262{,}144$ (256~KiB): server logs \code{REJECTED}, sends best-effort
+                \code{EVENT PROTOCOL\_ERROR} (\code{code="MESSAGE\_TOO\_LARGE"}), and closes
+                the connection.
+        \end{itemize}
+  \item \textbf{Partial \& coalesced TCP segments:} Receivers buffer arbitrary TCP splits
+        (including 1-byte reads) and retain leftover bytes when multiple frames arrive in a
+        single \code{recv()} call.
+  \item \textbf{Strict UTF-8 \& JSON validation:} Before dispatch, the server validates strict
+        UTF-8 (rejecting overlong sequences, UTF-16 surrogates U+D800--U+DFFF, and code points
+        $>$ U+10FFFF) and parses the body as a top-level JSON object. Failure emits
+        \code{EVENT PROTOCOL\_ERROR} and closes the connection.
+  \item \textbf{Normal vs.\ SDP frame ceiling:} After parsing \code{type}, if
+        $N > 65{,}536$ (64~KiB) and \code{type != "RTC\_DESCRIPTION"}, the server sends
+        \code{EVENT PROTOCOL\_ERROR} (\code{code="MESSAGE\_TOO\_LARGE"}) and closes the
+        connection.
+\end{enumerate}
+
+\section{JSON Message Envelopes}
+All wire payloads follow one of three JSON object schemas:
+
+\subsection{Client Request (\texttt{REQ})}
+\begin{lstlisting}
+{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+\end{lstlisting}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{kind} (string, required): \kw{MUST} equal \code{"REQ"}.
+  \item \code{id} (integer, required): Client-assigned correlation ID in $[1, 2^{53}-1]$.
+        Invalid \code{kind} or \code{id} means the envelope cannot be trusted $\rightarrow$
+        \code{EVENT PROTOCOL\_ERROR} + close.
+  \item \code{type} (string, required): One of the 39 request types. Missing/non-string
+        \code{type} or non-object \code{data} returns \code{RES ERROR INVALID\_REQUEST}
+        (keeping the connection open because \code{id} is trustworthy). Unknown \code{type}
+        returns \code{RES ERROR UNKNOWN\_TYPE} (keeping the connection open).
+  \item \code{data} (object, required): Action-specific parameters.
+\end{itemize}
+
+\subsection{Server Response (\texttt{RES})}
+Every well-formed \code{REQ} receives exactly one \code{RES} echoing the same \code{id}:
+\begin{lstlisting}
+// Success
+{"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+
+// Application error (connection stays open)
+{"kind":"RES","id":1,"status":"ERROR","error":{"code":"INVALID_CREDENTIALS","message":"invalid username or password"}}
+\end{lstlisting}
+
+\subsection{Server Asynchronous Push (\texttt{EVENT})}
+Server-initiated notifications carry no \code{id} field:
+\begin{lstlisting}
+{"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":2,"status":"IN_REVIEW","version":2}}
+\end{lstlisting}
+
+\section{Connection Roles and Session State Machine}
+Main sessions and file transfers connect to the \textbf{same TCP/TLS port}. Each accepted
+connection begins in role \code{CONN\_MAIN} with \code{user\_id = 0} (\code{GUEST}). Its
+first binding/auth message determines its lifetime role (Figure~\ref{fig:fsm}):
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{\code{CONN\_MAIN} (\code{GUEST} $\leftrightarrow$ \code{AUTHENTICATED}):}
+        \code{LOGIN} transitions \code{GUEST} $\rightarrow$ \code{AUTHENTICATED}.
+        \code{LOGOUT} transitions back to \code{GUEST}, revokes all pending transfer grants
+        owned by this connection, and detaches the connection from any active call.
+        \code{REGISTER} and \code{LOGIN} are \code{GUEST\_ONLY}; invoking them while
+        authenticated returns \code{INVALID\_REQUEST}.
+  \item \textbf{\code{CONN\_UPLOAD}:} A fresh \code{GUEST} socket that executes
+        \code{BIND\_TRANSFER} transitions irreversibly into \code{CONN\_UPLOAD} (bound to a
+        single \code{upload\_id}). Only \code{FILE\_CHUNK}, \code{FINISH\_UPLOAD},
+        \code{CANCEL\_UPLOAD}, and \code{PING} are permitted thereafter; main-socket commands
+        return \code{INVALID\_REQUEST}.
+  \item \textbf{\code{CONN\_DOWNLOAD}:} A fresh \code{GUEST} socket that executes
+        \code{BIND\_DOWNLOAD} transitions irreversibly into \code{CONN\_DOWNLOAD} (bound to a
+        single \code{download\_id}). Only \code{READ\_FILE} and \code{PING} are permitted.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    node distance=1.5cm and 2.4cm,
+    st/.style={draw=tfblue, fill=tfsoft, rounded corners=6pt, line width=0.9pt,
+               align=center, font=\sffamily\footnotesize\bfseries, inner sep=7pt, minimum width=3.1cm},
+    frole/.style={draw=tfpurple, fill=tfpurpleBg, rounded corners=6pt, line width=0.9pt,
+                  align=center, font=\sffamily\footnotesize\bfseries, inner sep=7pt, minimum width=3.1cm},
+    closed/.style={draw=tfred, fill=tfredBg, rounded corners=6pt, line width=0.9pt,
+                   align=center, font=\sffamily\footnotesize\bfseries, inner sep=7pt, minimum width=3.0cm},
+    arr/.style={-{Stealth[length=2.2mm]}, line width=0.85pt, draw=tfnavy},
+    lbl/.style={font=\sffamily\scriptsize\color{tfslate}, align=center}
+  ]
+    \node[st] (guest) {\code{CONN\_MAIN}\\\code{GUEST} (\code{uid=0})};
+    \node[st, right=4.4cm of guest] (auth) {\code{CONN\_MAIN}\\\code{AUTHENTICATED}};
+    \node[frole, below=1.6cm of guest, xshift=-2.1cm] (up) {\code{CONN\_UPLOAD}\\(\code{upload\_id})};
+    \node[frole, below=1.6cm of guest, xshift=2.1cm] (dl) {\code{CONN\_DOWNLOAD}\\(\code{download\_id})};
+    \node[closed, below=1.6cm of auth] (end) {CLOSED\\(cleanup \& revoke)};
+
+    \draw[arr] ([yshift=5pt]guest.east) -- node[lbl, above]{\code{LOGIN} OK} ([yshift=5pt]auth.west);
+    \draw[arr] ([yshift=-5pt]auth.west) -- node[lbl, below]{\code{LOGOUT} (revoke grants, leave call)} ([yshift=-5pt]guest.east);
+    \draw[arr] (guest.south west) -- node[lbl, left, xshift=-2pt]{\code{BIND\_TRANSFER} OK} (up.north);
+    \draw[arr] (guest.south east) -- node[lbl, right, xshift=2pt]{\code{BIND\_DOWNLOAD} OK} (dl.north);
+    \draw[arr, dashed] (auth.south) -- node[lbl, right, xshift=2pt]{EOF / \code{PROTOCOL\_ERROR}\\revoke grants + leave call} (end.north);
+    \draw[arr, dashed] (dl.east) -- node[lbl, above]{EOF / done} (end.west);
+    \draw[arr, dashed] (up.south) -- ++(0,-0.65cm) -| node[lbl, pos=0.25, below]{EOF before finish $\rightarrow$ cleanup \code{.part}} (end.south);
+  \end{tikzpicture}}
+  \caption[Server-side per-connection role and authentication state machine.]{Server-side per-connection role and authentication state machine (\code{server/conn.h}, \code{server/dispatch.c}).}
+  \label{fig:fsm}
+\end{figure}
+
+\section{Wire Frame Logging Standard (M1/M2 Normative Rule)}
+To make live debugging and demonstration fully auditable across both peers:
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Console (\code{stdout}) on Server, C11 Client, Bridge, and React Wire Log:}
+        Every frame \kw{MUST} be printed \textbf{unaltered} (exact wire bytes, no truncation
+        or reformatting) immediately \emph{before} transmission and immediately \emph{upon}
+        framing a complete inbound payload:
+        \begin{lstlisting}
+[SEND fd=5 len=83] {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+[RECV fd=5 len=65] {"kind":"RES","id":1,"status":"OK","data":{"user_id":1,"username":"alice"}}
+        \end{lstlisting}
+        Locking (\code{flockfile} in C; \code{\_log\_lock} in Python) guarantees concurrent
+        threads never interleave partial lines.
+  \item \textbf{Persisted Log Files (\code{server.log} and bridge \code{--log-file}):}
+        Every line is prefixed with millisecond UTC timestamps
+        (\code{YYYY-MM-DDTHH:MM:SS.mmmZ}). Frames preserve the true wire \code{len=} while
+        redacting \code{data.password} to \code{"***"}. Lifecycle events (connect, disconnect,
+        login, logout, project, task, sprint, chat, comment, DM, file, and call transitions, plus protocol
+        errors) are recorded via \code{log\_line()}.
+\end{itemize}

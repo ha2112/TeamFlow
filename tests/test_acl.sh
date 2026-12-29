@@ -55,42 +55,37 @@ for i, (p, u, pw) in enumerate([(alice, "alice", "alicepass1"), (bob, "bob", "bo
     assert p.rpc("REGISTER", {"username": u, "password": pw})["status"] == "OK"
     assert p.rpc("LOGIN", {"username": u, "password": pw})["status"] == "OK"
 
-op_i = [0]
-def op():
-    op_i[0] += 1
-    return f"d0000000-0000-4000-8000-{op_i[0]:012d}"
-
-assert alice.rpc("CREATE_PROJECT", {"name": "Secret P1", "operation_id": op()})["status"] == "OK"
-assert carol.rpc("CREATE_PROJECT", {"name": "Carol P2", "operation_id": op()})["status"] == "OK"
-assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2, "operation_id": op()})["status"] == "OK"
-assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True, "operation_id": op()})["status"] == "OK"
-assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Secret Task", "operation_id": op()})["status"] == "OK"
-assert alice.rpc("SEND_CHAT", {"project_id": 1, "text": "Secret Chat", "operation_id": op()})["status"] == "OK"
-assert alice.rpc("ADD_COMMENT", {"task_id": 1, "text": "Secret Comment", "operation_id": op()})["status"] == "OK"
-assert alice.rpc("SEND_DM", {"recipient_id": 2, "text": "Secret DM", "operation_id": op()})["status"] == "OK"
+assert alice.rpc("CREATE_PROJECT", {"name": "Secret P1"})["status"] == "OK"
+assert carol.rpc("CREATE_PROJECT", {"name": "Carol P2"})["status"] == "OK"
+assert alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 2})["status"] == "OK"
+assert bob.rpc("RESPOND_INVITE", {"invitation_id": 1, "accept": True})["status"] == "OK"
+assert alice.rpc("CREATE_TASK", {"project_id": 1, "title": "Secret Task"})["status"] == "OK"
+assert alice.rpc("SEND_CHAT", {"project_id": 1, "text": "Secret Chat"})["status"] == "OK"
+assert alice.rpc("ADD_COMMENT", {"task_id": 1, "text": "Secret Comment"})["status"] == "OK"
+assert alice.rpc("SEND_DM", {"recipient_id": 2, "text": "Secret DM"})["status"] == "OK"
 
 # Upload a file to task 1 + create a pending upload to test GET_TRANSFER_STATUS / CANCEL_UPLOAD
-ru = alice.rpc("UPLOAD_FILE", {"task_id": 1, "file_name": "secret.txt", "size": 5, "operation_id": op()})
+ru = alice.rpc("UPLOAD_FILE", {"task_id": 1, "file_name": "secret.txt", "size": 5})
 assert ru["status"] == "OK"
 fs = Peer()
 assert fs.rpc("BIND_TRANSFER", {"upload_id": ru["data"]["upload_id"], "transfer_token": ru["data"]["transfer_token"]})["status"] == "OK"
 assert fs.rpc("FILE_CHUNK", {"upload_id": ru["data"]["upload_id"], "index": 0, "content_b64": "aGVsbG8="})["status"] == "OK"
-rf = fs.rpc("FINISH_UPLOAD", {"upload_id": ru["data"]["upload_id"], "operation_id": op()})
+rf = fs.rpc("FINISH_UPLOAD", {"upload_id": ru["data"]["upload_id"]})
 assert rf["status"] == "OK"
 file_id = rf["data"]["file_id"]
 fs.close()
 
-ru_pend = alice.rpc("UPLOAD_FILE", {"task_id": 1, "file_name": "pend.txt", "size": 5, "operation_id": op()})
+ru_pend = alice.rpc("UPLOAD_FILE", {"task_id": 1, "file_name": "pend.txt", "size": 5})
 pend_uid = ru_pend["data"]["upload_id"]
 
-rc = alice.rpc("CREATE_CALL", {"project_id": 1, "operation_id": op()})
+rc = alice.rpc("CREATE_CALL", {"project_id": 1})
 assert rc["status"] == "OK"
 call_id, alice_pc = rc["data"]["call_id"], rc["data"]["pc_id"]
 
 # Invite a 4th user dave so there is a PENDING invitation owned by someone else
 dave = Peer()
 assert dave.rpc("REGISTER", {"username": "dave", "password": "davepass1"})["status"] == "OK"
-ri2 = alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 4, "operation_id": op()})
+ri2 = alice.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 4})
 inv_dave = ri2["data"]["invitation_id"]
 dave.close()
 
@@ -105,28 +100,28 @@ guest_actions = [
     ("LIST_PROJECTS", {}),
     ("GET_PROJECT", {"project_id": 1}),
     ("GET_PROJECT_MEMBERS", {"project_id": 1}),
-    ("CREATE_PROJECT", {"name": "G", "operation_id": op()}),
-    ("INVITE_MEMBER", {"project_id": 1, "user_id": 3, "operation_id": op()}),
+    ("CREATE_PROJECT", {"name": "G"}),
+    ("INVITE_MEMBER", {"project_id": 1, "user_id": 3}),
     ("LIST_INVITATIONS", {}),
-    ("RESPOND_INVITE", {"invitation_id": inv_dave, "accept": True, "operation_id": op()}),
-    ("CREATE_TASK", {"project_id": 1, "title": "G", "operation_id": op()}),
-    ("UPDATE_TASK", {"task_id": 1, "expected_version": 1, "patch": {"title": "X"}, "operation_id": op()}),
-    ("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 1, "operation_id": op()}),
+    ("RESPOND_INVITE", {"invitation_id": inv_dave, "accept": True}),
+    ("CREATE_TASK", {"project_id": 1, "title": "G"}),
+    ("UPDATE_TASK", {"task_id": 1, "expected_version": 1, "patch": {"title": "X"}}),
+    ("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 1}),
     ("GET_TASKS", {"project_id": 1}),
     ("GET_TASK", {"task_id": 1}),
-    ("COMPLETE_SPRINT", {"project_id": 1, "operation_id": op()}),
-    ("SEND_CHAT", {"project_id": 1, "text": "G", "operation_id": op()}),
+    ("COMPLETE_SPRINT", {"project_id": 1}),
+    ("SEND_CHAT", {"project_id": 1, "text": "G"}),
     ("GET_CHAT_HISTORY", {"project_id": 1}),
-    ("ADD_COMMENT", {"task_id": 1, "text": "G", "operation_id": op()}),
+    ("ADD_COMMENT", {"task_id": 1, "text": "G"}),
     ("GET_COMMENTS", {"task_id": 1}),
-    ("SEND_DM", {"recipient_id": 1, "text": "G", "operation_id": op()}),
+    ("SEND_DM", {"recipient_id": 1, "text": "G"}),
     ("GET_DM_HISTORY", {"peer_id": 1}),
-    ("UPLOAD_FILE", {"task_id": 1, "file_name": "a", "size": 1, "operation_id": op()}),
+    ("UPLOAD_FILE", {"task_id": 1, "file_name": "a", "size": 1}),
     ("GET_TRANSFER_STATUS", {"upload_id": pend_uid}),
-    ("FINISH_UPLOAD", {"upload_id": pend_uid, "operation_id": op()}),
+    ("FINISH_UPLOAD", {"upload_id": pend_uid}),
     ("CANCEL_UPLOAD", {"upload_id": pend_uid}),
     ("DOWNLOAD_FILE", {"file_id": file_id}),
-    ("CREATE_CALL", {"project_id": 1, "operation_id": op()}),
+    ("CREATE_CALL", {"project_id": 1}),
     ("JOIN_CALL", {"call_id": call_id}),
     ("LEAVE_CALL", {"call_id": call_id}),
     ("END_CALL", {"call_id": call_id}),
@@ -148,20 +143,20 @@ checks.append((f"guest sweep: all {len(guest_actions)} protected actions -> NOT_
 carol_denied = [
     ("GET_PROJECT", {"project_id": 1}),
     ("GET_PROJECT_MEMBERS", {"project_id": 1}),
-    ("INVITE_MEMBER", {"project_id": 1, "user_id": 3, "operation_id": op()}),
-    ("CREATE_TASK", {"project_id": 1, "title": "Hack", "operation_id": op()}),
-    ("UPDATE_TASK", {"task_id": 1, "expected_version": 1, "patch": {"title": "Hack"}, "operation_id": op()}),
-    ("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 1, "operation_id": op()}),
+    ("INVITE_MEMBER", {"project_id": 1, "user_id": 3}),
+    ("CREATE_TASK", {"project_id": 1, "title": "Hack"}),
+    ("UPDATE_TASK", {"task_id": 1, "expected_version": 1, "patch": {"title": "Hack"}}),
+    ("SET_TASK_STATUS", {"task_id": 1, "status": "COMPLETED", "expected_version": 1}),
     ("GET_TASKS", {"project_id": 1}),
     ("GET_TASK", {"task_id": 1}),
-    ("COMPLETE_SPRINT", {"project_id": 1, "operation_id": op()}),
-    ("SEND_CHAT", {"project_id": 1, "text": "Hack", "operation_id": op()}),
+    ("COMPLETE_SPRINT", {"project_id": 1}),
+    ("SEND_CHAT", {"project_id": 1, "text": "Hack"}),
     ("GET_CHAT_HISTORY", {"project_id": 1}),
-    ("ADD_COMMENT", {"task_id": 1, "text": "Hack", "operation_id": op()}),
+    ("ADD_COMMENT", {"task_id": 1, "text": "Hack"}),
     ("GET_COMMENTS", {"task_id": 1}),
-    ("UPLOAD_FILE", {"task_id": 1, "file_name": "hack.txt", "size": 1, "operation_id": op()}),
+    ("UPLOAD_FILE", {"task_id": 1, "file_name": "hack.txt", "size": 1}),
     ("DOWNLOAD_FILE", {"file_id": file_id}),
-    ("CREATE_CALL", {"project_id": 1, "operation_id": op()}),
+    ("CREATE_CALL", {"project_id": 1}),
     ("JOIN_CALL", {"call_id": call_id}),
     ("LEAVE_CALL", {"call_id": call_id}),
     ("END_CALL", {"call_id": call_id}),
@@ -173,11 +168,11 @@ for typ, data in carol_denied:
     expect_err(f"outsider {typ} -> PERMISSION_DENIED", carol.rpc(typ, data), "PERMISSION_DENIED")
 
 expect_err("outsider RESPOND_INVITE on other's invite -> NOT_FOUND",
-           carol.rpc("RESPOND_INVITE", {"invitation_id": inv_dave, "accept": True, "operation_id": op()}), "NOT_FOUND")
+           carol.rpc("RESPOND_INVITE", {"invitation_id": inv_dave, "accept": True}), "NOT_FOUND")
 expect_err("outsider GET_TRANSFER_STATUS on alice upload -> NOT_FOUND",
            carol.rpc("GET_TRANSFER_STATUS", {"upload_id": pend_uid}), "NOT_FOUND")
 expect_err("outsider FINISH_UPLOAD on alice upload -> NOT_FOUND",
-           carol.rpc("FINISH_UPLOAD", {"upload_id": pend_uid, "operation_id": op()}), "NOT_FOUND")
+           carol.rpc("FINISH_UPLOAD", {"upload_id": pend_uid}), "NOT_FOUND")
 expect_err("outsider CANCEL_UPLOAD on alice upload -> NOT_FOUND",
            carol.rpc("CANCEL_UPLOAD", {"upload_id": pend_uid}), "NOT_FOUND")
 
@@ -192,7 +187,7 @@ checks.append(("outsider carol received 0 EVENTs across entire project 1 activit
 
 # ---- 3. Non-owner member bob on owner-only actions ----
 expect_err("non-owner member INVITE_MEMBER -> PERMISSION_DENIED",
-           bob.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 3, "operation_id": op()}), "PERMISSION_DENIED")
+           bob.rpc("INVITE_MEMBER", {"project_id": 1, "user_id": 3}), "PERMISSION_DENIED")
 expect_err("non-owner member END_CALL -> PERMISSION_DENIED",
            bob.rpc("END_CALL", {"call_id": call_id}), "PERMISSION_DENIED")
 

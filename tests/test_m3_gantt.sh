@@ -27,15 +27,15 @@ cat > "$W/seed.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"REGISTER","data":{"username":"alice","password":"alicepass1"}}
 {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"bob","password":"bobpass12"}}
 {"kind":"REQ","id":3,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":4,"type":"CREATE_PROJECT","data":{"name":"Gantt Proj","operation_id":"10000000-0000-4000-8000-000000000001"}}
-{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"10000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":6,"type":"CREATE_TASK","data":{"project_id":1,"title":"Build chat","start_date":"2026-12-01","due_date":"2026-12-10","operation_id":"10000000-0000-4000-8000-000000000003"}}
-{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Build files","start_date":"2026-12-05","due_date":"2026-12-20","operation_id":"10000000-0000-4000-8000-000000000004"}}
-{"kind":"REQ","id":8,"type":"CREATE_TASK","data":{"project_id":1,"title":"Unscheduled","operation_id":"10000000-0000-4000-8000-000000000005"}}
-{"kind":"REQ","id":9,"type":"SET_TASK_STATUS","data":{"task_id":2,"status":"IN_PROGRESS","expected_version":1,"operation_id":"10000000-0000-4000-8000-000000000006"}}
+{"kind":"REQ","id":4,"type":"CREATE_PROJECT","data":{"name":"Gantt Proj"}}
+{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
+{"kind":"REQ","id":6,"type":"CREATE_TASK","data":{"project_id":1,"title":"Build chat","start_date":"2026-12-01","due_date":"2026-12-10"}}
+{"kind":"REQ","id":7,"type":"CREATE_TASK","data":{"project_id":1,"title":"Build files","start_date":"2026-12-05","due_date":"2026-12-20"}}
+{"kind":"REQ","id":8,"type":"CREATE_TASK","data":{"project_id":1,"title":"Unscheduled"}}
+{"kind":"REQ","id":9,"type":"SET_TASK_STATUS","data":{"task_id":2,"status":"IN_PROGRESS","expected_version":1}}
 EOF
 "$ROOT/tools/rawclient" -p "$PORT" -t 300 < "$W/seed.in" > "$W/seed.out" 2>&1
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000007"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/bjoin.out" 2>&1
 
 (

@@ -1,0 +1,162 @@
+% =============================================================================
+\chapter{Exhaustive Server Push Event Catalog (All 20 EVENT Types)}
+\chaptermark{Push Event Catalog (20 EVENTs)}
+\label{ch:events}
+% =============================================================================
+
+Every server-initiated \code{EVENT} frame uses the envelope
+\code{\{"kind":"EVENT","type":"<NAME>","data":\{...\}\}} with no \code{id} field.
+Unless otherwise noted, broadcast events follow two normative delivery rules enforced by
+\code{server/dispatch.c} and \code{server/session.c}:
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item \textbf{Commit-Before-Push:} Events are transmitted only \emph{after} the
+        originating SQLite transaction commits and \code{RES OK} is sent to the requester.
+  \item \textbf{No Self-Echo:} \code{session\_push()} skips the
+        requesting connection (\code{except = c}) so the requester relies on its own
+        \code{RES OK} (while the requester's \emph{other} logged-in sessions still receive
+        the event).
+\end{enumerate}
+
+% -----------------------------------------------------------------------------
+\section{Project, Membership, Task, and Sprint Events (EVENT \#1--\#5)}
+
+\evheader{INVITATION\_CREATED}{\badgeMain}{All authenticated sessions of \code{invitee\_id} (unicast user push)}{\code{INVITE\_MEMBER} succeeds.}
+\textbf{Payload \code{data}:} \code{invitation\_id} (int), \code{project\_id} (int), \code{project\_name} (string), \code{inviter\_id} (int), \code{status} (\code{"PENDING"}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"INVITATION_CREATED","data":{"invitation_id":2,"project_id":1,"project_name":"TeamFlow Release","inviter_id":1,"status":"PENDING"}}
+\end{lstlisting}
+
+\evheader{MEMBER\_JOINED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{RESPOND\_INVITE} with \code{accept=true}.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{user\_id} (int).
+\begin{lstlisting}
+{"kind":"EVENT","type":"MEMBER_JOINED","data":{"project_id":1,"user_id":2}}
+\end{lstlisting}
+
+\evheader{TASK\_CREATED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{CREATE\_TASK} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{task} (full canonical \code{Task} object including \code{sprint\_num} and \code{version=1}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"TASK_CREATED","data":{"project_id":1,"task":{"task_id":1,"project_id":1,"title":"Write spec","description":"","assignee_id":2,"status":"NOT_STARTED","start_date":"2026-12-27","due_date":"2026-12-31","version":1,"created_at":"2026-12-28T05:00:00Z","sprint_num":1}}}
+\end{lstlisting}
+
+\evheader{TASK\_UPDATED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{SET\_TASK\_STATUS} or \code{UPDATE\_TASK} succeeds.}
+\textbf{Payload \code{data} (two forms):}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item From \code{SET\_TASK\_STATUS}: \code{\{"project\_id": P, "task\_id": T, "status": "<5-stage enum>", "version": V\}}.
+  \item From \code{UPDATE\_TASK}: \code{\{"project\_id": P, "task\_id": T, "task": Task, "version": V\}}.
+\end{itemize}
+Clients \kw{MUST} merge updates only when \code{version} is newer than their cached copy and
+automatically refresh any active Gantt view.
+\begin{lstlisting}
+{"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":1,"status":"IN_REVIEW","version":2}}
+{"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":1,"task":{...},"version":3}}
+\end{lstlisting}
+
+\evheader{SPRINT\_COMPLETED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{COMPLETE\_SPRINT} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{completed\_sprint} (int), \code{active\_sprint} (int), \code{completed\_count} (int), \code{carried\_over\_count} (int), \code{sprints} (updated array of \code{Sprint} objects). Clients refresh tasks via \code{GET\_TASKS} to reflect carried-over \code{sprint\_num} and incremented \code{version} values.
+\begin{lstlisting}
+{"kind":"EVENT","type":"SPRINT_COMPLETED","data":{"project_id":1,"completed_sprint":1,"active_sprint":2,"completed_count":1,"carried_over_count":4,"sprints":[...]}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Messaging, Comments, and File Attachment Events (EVENT \#6--\#9)}
+
+\evheader{CHAT\_MESSAGE\_CREATED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{SEND\_CHAT} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{message} (\code{message\_id, project\_id, sender\_id, sender, text, created\_at}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"CHAT_MESSAGE_CREATED","data":{"project_id":1,"message":{"message_id":1,"project_id":1,"sender_id":1,"sender":"alice","text":"Hello team!","created_at":"2026-12-28T05:05:00Z"}}}
+\end{lstlisting}
+
+\evheader{DM\_RECEIVED}{\badgeMain}{Exclusively \code{sender\_id} (other sessions) and \code{recipient\_id}}{\code{SEND\_DM} succeeds.}
+\textbf{Payload \code{data}:} \code{message} (\code{message\_id, sender\_id, sender, recipient\_id, recipient, text, created\_at}). Zero third parties ever receive this event.
+\begin{lstlisting}
+{"kind":"EVENT","type":"DM_RECEIVED","data":{"message":{"message_id":1,"sender_id":1,"sender":"alice","recipient_id":2,"recipient":"bob","text":"Private note","created_at":"2026-12-28T05:07:00Z"}}}
+\end{lstlisting}
+
+\evheader{COMMENT\_ADDED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{ADD\_COMMENT} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{task\_id} (int), \code{comment} (\code{comment\_id, task\_id, author\_id, author, text, created\_at}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"COMMENT_ADDED","data":{"project_id":1,"task_id":2,"comment":{"comment_id":1,"task_id":2,"author_id":1,"author":"alice","text":"Verified!","created_at":"2026-12-28T05:06:00Z"}}}
+\end{lstlisting}
+
+\evheader{FILE\_ATTACHED}{\badgeMain}{All members of \code{project\_id} (except \code{FINISH\_UPLOAD} conn)}{\code{FINISH\_UPLOAD} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{task\_id} (int), \code{file\_id} (int), \code{name} (string), \code{size\_bytes} (int), \code{hash} (64-char SHA-256 hex), \code{uploader\_id} (int).
+\begin{lstlisting}
+{"kind":"EVENT","type":"FILE_ATTACHED","data":{"project_id":1,"task_id":2,"file_id":1,"name":"spec.pdf","size_bytes":1048576,"hash":"a3f0...","uploader_id":1}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{File-Socket Unicast Streaming Events (EVENT \#10--\#12)}
+These three events are transmitted \textbf{only} on a bound \code{CONN\_DOWNLOAD} file socket
+during \code{READ\_FILE}; they are never broadcast on main sockets.
+
+\evheader{FILE\_CHUNK}{\badgeFile}{Bound \code{CONN\_DOWNLOAD} socket only}{Each 32~KiB slice read during \code{READ\_FILE}.}
+\textbf{Payload \code{data}:} \code{download\_id} (int), \code{index} (non-negative int, $0, 1, \dots$), \code{content\_b64} (strict Base64 of $1 \dots 32{,}768$ raw bytes).
+\begin{lstlisting}
+{"kind":"EVENT","type":"FILE_CHUNK","data":{"download_id":1,"index":0,"content_b64":"SGVsbG8="}}
+\end{lstlisting}
+
+\evheader{DOWNLOAD\_COMPLETE}{\badgeFile}{Bound \code{CONN\_DOWNLOAD} socket only}{All file bytes streamed cleanly by \code{READ\_FILE}.}
+\textbf{Payload \code{data}:} \code{download\_id} (int), \code{size} (int, exact byte length), \code{hash} (64-char SHA-256 hex). Client \kw{MUST} verify computed SHA-256 equals \code{hash}.
+\begin{lstlisting}
+{"kind":"EVENT","type":"DOWNLOAD_COMPLETE","data":{"download_id":1,"size":5,"hash":"185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"}}
+\end{lstlisting}
+
+\evheader{TRANSFER\_FAILED}{\badgeFile}{Bound \code{CONN\_DOWNLOAD} socket only}{Mid-stream revocation (\code{LOGOUT}/main disconnect) or disk I/O error during \code{READ\_FILE}.}
+\textbf{Payload \code{data}:} \code{download\_id} (int), \code{error} (\code{\{"code": "TRANSFER\_EXPIRED"|"INTERNAL\_ERROR", "message": "<str>"\}}). Client \kw{MUST} discard the incomplete download.
+\begin{lstlisting}
+{"kind":"EVENT","type":"TRANSFER_FAILED","data":{"download_id":1,"error":{"code":"TRANSFER_EXPIRED","message":"download transfer revoked"}}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Call Lifecycle and WebRTC Signaling Events (EVENT \#13--\#19)}
+
+\evheader{CALL\_STARTED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{CREATE\_CALL} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{call\_id} (int), \code{created\_by} (int), \code{sfu\_room\_id} (string).
+\begin{lstlisting}
+{"kind":"EVENT","type":"CALL_STARTED","data":{"project_id":1,"call_id":1,"created_by":1,"sfu_room_id":"room-1-a1b2c3d4"}}
+\end{lstlisting}
+
+\evheader{PARTICIPANT\_JOINED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{JOIN\_CALL} succeeds.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{call\_id} (int), \code{participant\_id} (int), \code{user\_id} (int), \code{username} (string), \code{pc\_id} (string), \code{state} (\code{"CONNECTING"}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"PARTICIPANT_JOINED","data":{"project_id":1,"call_id":1,"participant_id":2,"user_id":2,"username":"bob","pc_id":"pc-1-2","state":"CONNECTING"}}
+\end{lstlisting}
+
+\evheader{PARTICIPANT\_LEFT}{\badgeMain}{Project members (on \code{LEAVE\_CALL}) or remaining call peers (on disconnect/\code{LOGOUT})}{\code{LEAVE\_CALL}, \code{LOGOUT}, or abrupt TCP/WS disconnect.}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{call\_id} (int), \code{participant\_id} (int), \code{user\_id} (int), \code{pc\_id} (string).
+\begin{lstlisting}
+{"kind":"EVENT","type":"PARTICIPANT_LEFT","data":{"project_id":1,"call_id":1,"participant_id":2,"user_id":2,"pc_id":"pc-1-2"}}
+\end{lstlisting}
+
+\evheader{CALL\_ENDED}{\badgeMain}{All members of \code{project\_id} (except requester)}{\code{END\_CALL} succeeds (owner only).}
+\textbf{Payload \code{data}:} \code{project\_id} (int), \code{call\_id} (int), \code{ended\_by} (int). Clients \kw{MUST} close all \code{RTCPeerConnection} instances and stop local media tracks.
+\begin{lstlisting}
+{"kind":"EVENT","type":"CALL_ENDED","data":{"project_id":1,"call_id":1,"ended_by":1}}
+\end{lstlisting}
+
+\evheader{CALL\_ERROR}{\badgeMain}{Affected call participants}{Reserved in \code{common/protocol.h} (\code{TF\_EV\_CALL\_ERROR}) for asynchronous SFU/media-plane faults.}
+\textbf{Payload \code{data} (normative contract):} \code{call\_id} (int), \code{code} (error code string), \code{message} (string). Note: Synchronous SFU failures during \code{CREATE\_CALL} are returned immediately as \code{RES ERROR SFU\_UNAVAILABLE}; \code{CALL\_ERROR} is defined for asynchronous SFU push fault reporting.
+\begin{lstlisting}
+{"kind":"EVENT","type":"CALL_ERROR","data":{"call_id":1,"code":"SFU_UNAVAILABLE","message":"media node lost"}}
+\end{lstlisting}
+
+\evheader{RTC\_DESCRIPTION}{\badgeMain{} ($\le 256$ KiB)}{Target peer (\code{target\_pc\_id}) or all other call participants}{\code{RTC\_DESCRIPTION} request accepted.}
+\textbf{Payload \code{data}:} \code{call\_id} (int), \code{from\_user\_id} (int), \code{pc\_id} (sender's \code{pc\_id}), \code{negotiation\_id} (string), \code{description} (\code{\{"type":"offer"|"answer","sdp":"..."\}}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"RTC_DESCRIPTION","data":{"call_id":1,"from_user_id":2,"pc_id":"pc-1-2","negotiation_id":"neg-1","description":{"type":"offer","sdp":"v=0\r\n..."}}}
+\end{lstlisting}
+
+\evheader{ICE\_CANDIDATE}{\badgeMain}{Target peer (\code{target\_pc\_id}) or all other call participants}{\code{ICE\_CANDIDATE} request accepted.}
+\textbf{Payload \code{data}:} \code{call\_id} (int), \code{from\_user\_id} (int), \code{pc\_id} (sender's \code{pc\_id}), \code{negotiation\_id} (string), \code{candidate} (object or \code{null}).
+\begin{lstlisting}
+{"kind":"EVENT","type":"ICE_CANDIDATE","data":{"call_id":1,"from_user_id":2,"pc_id":"pc-1-2","negotiation_id":"neg-1","candidate":null}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Transport Framing Error Notice (EVENT \#20)}
+
+\evheader{PROTOCOL\_ERROR}{Any socket (immediately prior to TCP close)}{Offending connection only (best-effort)}{Invalid framing ($N=0$, $N>256$ KiB, non-SDP $N>64$ KiB), invalid UTF-8, non-object JSON, or invalid \code{kind}/\code{id}.}
+\textbf{Payload \code{data}:} \code{code} (\code{"PROTOCOL\_ERROR"} or \code{"MESSAGE\_TOO\_LARGE"}), \code{message} (diagnostic string). The server calls \code{conn\_close\_later(c)} immediately after queuing this event and discards any buffered bytes.
+\begin{lstlisting}
+{"kind":"EVENT","type":"PROTOCOL_ERROR","data":{"code":"MESSAGE_TOO_LARGE","message":"frame above 64 KiB"}}
+\end{lstlisting}

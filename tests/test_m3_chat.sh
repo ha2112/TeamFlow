@@ -1,6 +1,6 @@
 #!/bin/sh
 # M3 group chat tests: SEND_CHAT, GET_CHAT_HISTORY (after_message_id), 3-member broadcast,
-# operation_id dedup/conflict, outsider isolation, and real CLI commands.
+# outsider isolation, and real CLI commands.
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
 W=$(mktemp -d)
@@ -31,25 +31,22 @@ cat > "$W/seed.in" <<'EOF'
 {"kind":"REQ","id":3,"type":"REGISTER","data":{"username":"carol","password":"carolpass1"}}
 {"kind":"REQ","id":4,"type":"REGISTER","data":{"username":"dave","password":"davepass1"}}
 {"kind":"REQ","id":5,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":6,"type":"CREATE_PROJECT","data":{"name":"Chat Group","operation_id":"10000000-0000-4000-8000-000000000001"}}
-{"kind":"REQ","id":7,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"10000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":8,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":4,"operation_id":"10000000-0000-4000-8000-000000000003"}}
+{"kind":"REQ","id":6,"type":"CREATE_PROJECT","data":{"name":"Chat Group"}}
+{"kind":"REQ","id":7,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
+{"kind":"REQ","id":8,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":4}}
 EOF
 "$ROOT/tools/rawclient" -p "$PORT" -t 300 < "$W/seed.in" > "$W/seed.out" 2>&1
 
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000004"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/bob_join.out" 2>&1
-printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"dave","password":"davepass1"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":2,"accept":true,"operation_id":"10000000-0000-4000-8000-000000000005"}}\n' \
+printf '{"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"dave","password":"davepass1"}}\n{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":2,"accept":true}}\n' \
     | "$ROOT/tools/rawclient" -p "$PORT" -t 300 > "$W/dave_join.out" 2>&1
 
-OP_CHAT=30000000-0000-4000-8000-000000000001
-cat > "$W/alice.in" <<EOF
+cat > "$W/alice.in" <<'EOF'
 !sleep 250
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hello group","operation_id":"$OP_CHAT"}}
-{"kind":"REQ","id":3,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hello group","operation_id":"$OP_CHAT"}}
-{"kind":"REQ","id":4,"type":"SEND_CHAT","data":{"project_id":1,"text":"Different text","operation_id":"$OP_CHAT"}}
-{"kind":"REQ","id":5,"type":"SEND_CHAT","data":{"project_id":1,"text":"","operation_id":"30000000-0000-4000-8000-000000000002"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hello group"}}
+{"kind":"REQ","id":5,"type":"SEND_CHAT","data":{"project_id":1,"text":""}}
 !sleep 800
 {"kind":"REQ","id":6,"type":"GET_CHAT_HISTORY","data":{"project_id":1}}
 {"kind":"REQ","id":7,"type":"GET_CHAT_HISTORY","data":{"project_id":1,"after_message_id":1}}
@@ -59,13 +56,13 @@ EOF
 cat > "$W/bob.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
 !sleep 550
-{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hi from bob","operation_id":"40000000-0000-4000-8000-000000000001"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hi from bob"}}
 EOF
 
 cat > "$W/dave.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"dave","password":"davepass1"}}
 !sleep 700
-{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hi from dave","operation_id":"41000000-0000-4000-8000-000000000001"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Hi from dave"}}
 !sleep 300
 {"kind":"REQ","id":3,"type":"GET_CHAT_HISTORY","data":{"project_id":1}}
 EOF
@@ -73,7 +70,7 @@ EOF
 cat > "$W/carol.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"carol","password":"carolpass1"}}
 !sleep 600
-{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Outsider","operation_id":"50000000-0000-4000-8000-000000000001"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Outsider"}}
 {"kind":"REQ","id":3,"type":"GET_CHAT_HISTORY","data":{"project_id":1}}
 EOF
 
@@ -87,10 +84,6 @@ C=$!
 wait $B $D $C
 
 check "SEND_CHAT -> message_id 1" has alice '"id":2,"status":"OK","data":{"message_id":1,'
-check "SEND_CHAT duplicate operation_id -> cached message_id 1, one DB row" sh -c "
-    grep -qF '\"id\":3,\"status\":\"OK\",\"data\":{\"message_id\":1,' '$W/alice.out' &&
-    [ \"\$(sqlite3 '$DB' 'SELECT COUNT(*) FROM chat_messages WHERE sender_id=1')\" -eq 1 ]"
-check "SEND_CHAT same operation_id different text -> IDEMPOTENCY_CONFLICT" has alice '"id":4,"status":"ERROR","error":{"code":"IDEMPOTENCY_CONFLICT"'
 check "SEND_CHAT empty text -> INVALID_REQUEST" has alice '"id":5,"status":"ERROR","error":{"code":"INVALID_REQUEST"'
 check "3-member broadcast: BOTH bob and dave receive alice's CHAT_MESSAGE_CREATED once" sh -c "
     [ \"\$(grep -F '\"type\":\"CHAT_MESSAGE_CREATED\"' '$W/bob.out' | grep -cF '\"text\":\"Hello group\"')\" -eq 1 ] &&

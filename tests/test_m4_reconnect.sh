@@ -2,7 +2,7 @@
 # End-to-end tests for M4 client reconnect:
 # - automatic reconnect with exponential backoff after server kill + restart
 # - automatic re-LOGIN + reconnect resync (projects, invitations, tasks, chat after_message_id)
-# - queued mutation retry retaining original operation_id (no duplicate in DB)
+# - queued mutation retry after reconnect
 # - missed chat & task state catch-up on reconnect
 # - PING idle + liveness timeout reconnect on silent server (-i 1 -t 3)
 set -u
@@ -41,14 +41,14 @@ cat > "$W/rec_seed.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"REGISTER","data":{"username":"alice","password":"alicepass1"}}
 {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"bob","password":"bobpass12"}}
 {"kind":"REQ","id":3,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
-{"kind":"REQ","id":4,"type":"CREATE_PROJECT","data":{"name":"Resync Proj","operation_id":"c0000000-0000-4000-8000-000000000001"}}
-{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2,"operation_id":"c0000000-0000-4000-8000-000000000002"}}
-{"kind":"REQ","id":6,"type":"CREATE_TASK","data":{"project_id":1,"title":"Resync task","operation_id":"c0000000-0000-4000-8000-000000000003"}}
+{"kind":"REQ","id":4,"type":"CREATE_PROJECT","data":{"name":"Resync Proj"}}
+{"kind":"REQ","id":5,"type":"INVITE_MEMBER","data":{"project_id":1,"user_id":2}}
+{"kind":"REQ","id":6,"type":"CREATE_TASK","data":{"project_id":1,"title":"Resync task"}}
 EOF
 "$ROOT/tools/rawclient" -p "$P_REC" -t 300 < "$W/rec_seed.in" > "$W/rec_seed.out" 2>&1
 cat > "$W/rec_bob_join.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
-{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true,"operation_id":"c0000000-0000-4000-8000-000000000004"}}
+{"kind":"REQ","id":2,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}
 EOF
 "$ROOT/tools/rawclient" -p "$P_REC" -t 300 < "$W/rec_bob_join.in" > "$W/rec_bob_join.out" 2>&1
 
@@ -71,7 +71,7 @@ kill "$REC1_PID" 2>/dev/null
 wait "$REC1_PID" 2>/dev/null
 sleep 0.3
 
-# Alice sends a mutation while disconnected -> client queues it with its operation_id for retry!
+# Alice sends a mutation while disconnected -> client queues it for retry on reconnect
 printf 'chat 1 Retried after reconnect\n' >&3
 sleep 0.2
 
@@ -84,8 +84,8 @@ sleep 0.3
 # Bob sends a new message and updates task 1 while/right after server restarts
 cat > "$W/rec_bob_offline.in" <<'EOF'
 {"kind":"REQ","id":1,"type":"LOGIN","data":{"username":"bob","password":"bobpass12"}}
-{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Bob message during outage","operation_id":"c0000000-0000-4000-8000-000000000005"}}
-{"kind":"REQ","id":3,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1,"operation_id":"c0000000-0000-4000-8000-000000000006"}}
+{"kind":"REQ","id":2,"type":"SEND_CHAT","data":{"project_id":1,"text":"Bob message during outage"}}
+{"kind":"REQ","id":3,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1}}
 EOF
 "$ROOT/tools/rawclient" -p "$P_REC" -t 300 < "$W/rec_bob_offline.in" > "$W/rec_bob_offline.out" 2>&1
 

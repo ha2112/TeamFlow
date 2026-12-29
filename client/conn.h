@@ -10,7 +10,7 @@ typedef struct
 {
     int want_gantt;     // 1 when GET_TASKS was triggered by 'gantt'
     int is_relogin;     // 1 when LOGIN was triggered automatically after reconnect
-    int retry;          // 1 to retain data JSON (with operation_id) across disconnects
+    int retry;          // 1 to retain data JSON across disconnects for retry on reconnect
     long long ref_id;   // file_id for DOWNLOAD_FILE, project_id/peer_id for tracking
     long long ref_size; // local file size for UPLOAD_FILE
     const char *path;   // local_path for UPLOAD_FILE or save_path for DOWNLOAD_FILE
@@ -40,7 +40,7 @@ void client_conn_stop(void);
 // Request senders (each takes ownership of data).
 long long client_send(const char *type, cJSON *data);
 long long client_send_opts(const char *type, cJSON *data, ReqOpts opts);
-// Adds a fresh UUID v4 operation_id and retains the mutation for retry if disconnected.
+// Sends a mutating request and retains it for retry if disconnected.
 long long client_send_mutation(const char *type, cJSON *data, long long ref_id);
 
 // Pending-request lookup called by render.c when a RES arrives.

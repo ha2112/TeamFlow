@@ -1,0 +1,235 @@
+% =============================================================================
+\chapter{Protocol Specification: Dedicated-Socket File Transfer (REQ \#24--\#32)}
+\chaptermark{REQ \#24--\#32: File Transfer}
+\label{ch:req-files}
+% =============================================================================
+
+All file-transfer handlers live in \code{server/h\_file.c}. To keep interactive RPCs
+(chat, task updates, WebRTC signaling) completely unblocked during large binary transfers
+(up to 10~MiB), authorization occurs on the authenticated \textbf{main socket}, whereas bulk
+data transfer occurs over a \textbf{separate TCP/TLS file socket} bound with a single-use,
+cryptographically random 128-bit token (32 lowercase hex chars, default TTL 60~s via
+\code{-T}).
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    actor/.style={draw=tfnavy, fill=tfsoft, rounded corners=2pt, minimum width=2.4cm, minimum height=0.6cm, font=\sffamily\bfseries\scriptsize\color{tfnavy}},
+    arr/.style={-{Stealth[length=2mm]}, line width=0.75pt, draw=tfblue},
+    rarr/.style={-{Stealth[length=2mm]}, line width=0.75pt, draw=tfgreen, dashed},
+    farr/.style={-{Stealth[length=2mm]}, line width=0.75pt, draw=tfpurple},
+    ev/.style={-{Stealth[length=2mm]}, line width=0.75pt, draw=tfamber}
+  ]
+    \node[actor] (m) at (0,0) {Client Main Sock};
+    \node[actor, draw=tfpurple, fill=tfpurpleBg] (f) at (4.5,0) {Client File Sock};
+    \node[actor] (s) at (9.4,0) {TeamFlow Server};
+    \node[actor] (p) at (13.6,0) {Project Peers};
+
+    \draw[color=tfborder, line width=0.9pt] (0,-0.35) -- (0,-7.55);
+    \draw[color=tfpurple!40, line width=0.9pt] (4.5,-0.35) -- (4.5,-7.55);
+    \draw[color=tfborder, line width=0.9pt] (9.4,-0.35) -- (9.4,-7.55);
+    \draw[color=tfborder, line width=0.9pt] (13.6,-0.35) -- (13.6,-7.55);
+
+    \node[fill=tflight, draw=tfborder, font=\sffamily\bfseries\scriptsize, inner sep=3pt] at (6.8,-0.8) {Upload Flow (Main Auth $\rightarrow$ Separate File Socket)};
+    \draw[arr] (0,-1.45) -- node[above]{\code{UPLOAD\_FILE} (\code{task\_id, file\_name, size})} (9.4,-1.45);
+    \draw[rarr] (9.4,-2.0) -- node[above]{\code{RES OK} (\code{upload\_id, transfer\_token, chunk\_size=32768})} (0,-2.0);
+    \draw[farr] (4.5,-2.6) -- node[above]{\code{BIND\_TRANSFER} (fresh TCP/TLS)} (9.4,-2.6);
+    \draw[rarr] (9.4,-3.1) -- node[above]{\code{RES OK} (\code{next\_index=0})} (4.5,-3.1);
+    \draw[farr] (4.5,-3.65) -- node[above]{\code{FILE\_CHUNK} ($\times K$, 32~KiB raw $\rightarrow$ Base64) $\leftrightarrow$ \code{RES OK}} (9.4,-3.65);
+    \draw[farr] (4.5,-4.2) -- node[above]{\code{FINISH\_UPLOAD} (\code{upload\_id})} (9.4,-4.2);
+    \draw[rarr] (9.4,-4.7) -- node[above]{\code{RES OK} (\code{file\_id, hash=SHA256})} (4.5,-4.7);
+    \draw[ev]   (9.4,-4.7) -- node[above]{\code{EVENT FILE\_ATTACHED}} (13.6,-4.7);
+
+    \node[fill=tflight, draw=tfborder, font=\sffamily\bfseries\scriptsize, inner sep=3pt] at (6.8,-5.35) {Download Flow (Main Grant $\rightarrow$ Separate File Socket Stream)};
+    \draw[arr] (0,-6.05) -- node[above]{\code{DOWNLOAD\_FILE} (\code{file\_id}) $\leftrightarrow$ \code{RES OK} (\code{download\_id, token, size, hash})} (9.4,-6.05);
+    \draw[farr] (4.5,-6.65) -- node[above]{\code{BIND\_DOWNLOAD} + \code{READ\_FILE} (\code{offset=0}) $\rightarrow$ \code{RES OK}} (9.4,-6.65);
+    \draw[ev]   (9.4,-7.25) -- node[above]{Unicast \code{EVENT FILE\_CHUNK} ($\times K$) $\rightarrow$ \code{EVENT DOWNLOAD\_COMPLETE}} (4.5,-7.25);
+  \end{tikzpicture}}
+  \caption{Separate-socket file upload and download sequence diagram (\code{server/h\_file.c}).}
+  \label{fig:file-seq}
+\end{figure}
+
+\section{Security and Integrity Guarantees}
+\begin{itemize}[leftmargin=1.8em,itemsep=2pt]
+  \item \textbf{Path Traversal Neutralization:} Client-supplied \code{file\_name} is stored
+        strictly as display metadata in \code{files.name}. Temporary disk files use
+        \code{<storage>/tmp\_<id>\_<16hex>.part} and final files use atomic
+        \code{rename()} to \code{<storage>/file\_<id>\_<32hex>.bin}.
+  \item \textbf{Strict Base64 \& Streaming SHA-256:} Chunks are decoded with canonical
+        Base64 validation (\code{tf\_b64\_decode()} rejects non-multiple-of-4 lengths, illegal
+        characters, and non-zero trailing pad bits). Both client and server compute streaming
+        SHA-256 over raw bytes and verify equality upon completion.
+  \item \textbf{Zero-Byte Files:} A 0-byte upload (\code{size=0}) binds with
+        \code{BIND\_TRANSFER} and immediately calls \code{FINISH\_UPLOAD} (0 chunks); its
+        SHA-256 equals \code{e3b0c44298fc1c14...}. Download streams 0 \code{FILE\_CHUNK}
+        events followed directly by \code{DOWNLOAD\_COMPLETE}.
+  \item \textbf{Grant Revocation:} \code{LOGOUT} or main-socket disconnect invokes
+        \code{file\_revoke\_session()}, invalidating all pending/bound tokens owned by that
+        main connection (\code{TRANSFER\_EXPIRED}). Closing a bound upload socket before
+        \code{FINISH\_UPLOAD} immediately unlinks the \code{.part} file and marks the slot
+        \code{FAILED} (\code{UPLOAD\_INCOMPLETE}).
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+\section{File Upload Requests (REQ \#24--\#29)}
+
+\reqheader{UPLOAD\_FILE}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Authorize a task file upload and allocate a short-lived transfer token.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{task\_id} & integer & Required & Positive integer $\ge 1$; caller must belong to task's project. \\
+  \code{file\_name} & string & Required & 1--255 UTF-8 chars; \kw{MUST NOT} contain bytes $<$~\code{0x20} or \code{0x7F}. \\
+  \code{size} & integer & Required & Non-negative integer in $[0, 10{,}485{,}760]$ (10~MiB). \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:}
+\code{\{"upload\_id": <int>, "transfer\_token": "<32-hex>", "chunk\_size": 32768, "expires\_at": "<utc>"\}}.
+
+\textbf{Push \code{EVENT}s:} None.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad fields or control chars in \code{file\_name}); \code{FILE\_TOO\_LARGE} (\code{size > 10485760}); \code{NOT\_FOUND} (task missing); \code{PERMISSION\_DENIED} (not a project member); \code{BUSY} (all 128 upload slots active).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":24,"type":"UPLOAD_FILE","data":{"task_id":2,"file_name":"spec.pdf","size":1048576}}
+RES: {"kind":"RES","id":24,"status":"OK","data":{"upload_id":1,"transfer_token":"9a8b...32hex...","chunk_size":32768,"expires_at":"2026-12-28T05:11:00Z"}}
+\end{lstlisting}
+
+\reqheader{GET\_TRANSFER\_STATUS}{\badgeMain}{\code{NEED\_LOGIN} (Upload Owner Only)}{\badgeRead}{Inspect the current state, next expected chunk index, and received byte count of an upload.}
+
+\textbf{Request \code{data} fields:} \code{upload\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:}
+\code{\{"upload\_id": <int>, "state": "PENDING" | "UPLOADING" | "COMPLETED" | "CANCELLED" | "FAILED" | "EXPIRED", "next\_index": <int>, "bytes\_received": <int>, "file\_id"?: <int>, "error"?: "<err\_code>"\}}.
+(\code{file\_id} is present only when \code{state == "COMPLETED"}; \code{error} is present when a failure/expiry occurred.)
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND} (upload does not exist or belongs to another user).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":25,"type":"GET_TRANSFER_STATUS","data":{"upload_id":1}}
+RES: {"kind":"RES","id":25,"status":"OK","data":{"upload_id":1,"state":"COMPLETED","next_index":32,"bytes_received":1048576,"file_id":1}}
+\end{lstlisting}
+
+\reqheader{BIND\_TRANSFER}{\badgeFile}{\code{FILE\_BIND} (Fresh Unbound Socket)}{\badgeMut}{Bind a fresh TCP/TLS connection to a \code{PENDING} upload using its transfer token.}
+
+\textbf{Request \code{data} fields:} \code{upload\_id} (int $\ge 1$, required); \code{transfer\_token} (string 1--128 chars, required, verified in constant time against the 32-hex server token).
+
+\textbf{Side effects:} Opens temporary file \code{.part}, initializes OpenSSL SHA-256 context, and transitions connection role from \code{CONN\_MAIN} to \code{CONN\_UPLOAD}.
+
+\textbf{Response \code{OK data}:} \code{\{"upload\_id": <int>, "next\_index": 0\}}.
+
+\textbf{Error cases:} \code{INVALID\_REQUEST} (sent on logged-in main socket, already-bound socket, or upload not in \code{PENDING} state); \code{NOT\_FOUND} (\code{upload\_id} unknown); \code{PERMISSION\_DENIED} (invalid token); \code{TRANSFER\_EXPIRED} (token expired or revoked by \code{LOGOUT}/disconnect).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":1,"type":"BIND_TRANSFER","data":{"upload_id":1,"transfer_token":"9a8b...32hex..."}}
+RES: {"kind":"RES","id":1,"status":"OK","data":{"upload_id":1,"next_index":0}}
+\end{lstlisting}
+
+\reqheader{FILE\_CHUNK}{\badgeFile}{\code{FILE\_UPLOAD} (Bound Upload Socket)}{\badgeMut}{Append one sequential Base64-encoded binary chunk (1--32{,}768 raw bytes) to a bound upload.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{upload\_id} & integer & Required & Must match this socket's bound \code{transfer\_id}. \\
+  \code{index} & integer & Required & Non-negative integer; \kw{MUST} strictly equal server's \code{next\_index} ($0, 1, 2, \dots$). \\
+  \code{content\_b64} & string & Required & Strict canonical Base64 decoding to $1 \dots 32{,}768$ raw bytes (0-byte chunks rejected). \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"upload\_id": <int>, "next\_index": <int>\}}.
+
+\textbf{Error cases:} \code{INVALID\_REQUEST} (unbound socket or upload not accepting chunks); \code{PERMISSION\_DENIED} (\code{upload\_id} mismatches bound socket); \code{NOT\_FOUND} (upload slot missing or evicted); \code{INVALID\_CHUNK} (malformed Base64, 0-byte chunk, decoded length $>32$~KiB, or out-of-order \code{index}); \code{FILE\_TOO\_LARGE} (cumulative bytes exceed declared \code{size} or 10~MiB --- immediately deletes \code{.part} and marks upload \code{FAILED}); \code{TRANSFER\_EXPIRED} (revoked or idle $> \text{TTL}$).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":2,"type":"FILE_CHUNK","data":{"upload_id":1,"index":0,"content_b64":"SGVsbG8gVGVhbUZsb3c="}}
+RES: {"kind":"RES","id":2,"status":"OK","data":{"upload_id":1,"next_index":1}}
+\end{lstlisting}
+
+\reqheader{FINISH\_UPLOAD}{\badgeFile{} / \badgeMain}{\code{UPLOAD\_OR\_MAIN}}{\badgeMut}{Finalize a bound upload: verify exact byte count, compute SHA-256, rename to storage, persist DB metadata, and broadcast \code{FILE\_ATTACHED}.}
+
+\textbf{Request \code{data} fields:} \code{upload\_id} (int $\ge 1$, required). Allowed on the bound upload socket \emph{or} on the uploader's logged-in main socket.
+
+\textbf{Response \code{OK data}:} \code{\{"file\_id": <int>, "hash": "<64-char sha256 hex>"\}}.
+
+\textbf{Push \code{EVENT}:} \code{FILE\_ATTACHED} pushed to all members of the task's project (except the connection that sent \code{FINISH\_UPLOAD} --- when sent on a file socket, all main sessions including the uploader's main session receive \code{FILE\_ATTACHED}).
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN} (guest main socket); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED} (mismatched upload socket or removed from project); \code{TRANSFER\_EXPIRED}; \code{UPLOAD\_INCOMPLETE} (never bound or \code{bytes\_received != declared\_size}); \code{INVALID\_REQUEST} (already completed, or cancelled/failed).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":3,"type":"FINISH_UPLOAD","data":{"upload_id":1}}
+RES: {"kind":"RES","id":3,"status":"OK","data":{"file_id":1,"hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}
+\end{lstlisting}
+
+\reqheader{CANCEL\_UPLOAD}{\badgeFile{} / \badgeMain}{\code{UPLOAD\_OR\_MAIN}}{\badgeMut}{Abort an in-progress or pending upload and remove its temporary \code{.part} file.}
+
+\textbf{Request \code{data} fields:} \code{upload\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:} \code{\{"upload\_id": <int>, "status": "CANCELLED"\}}.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{NOT\_FOUND} (unknown or belongs to another user); \code{PERMISSION\_DENIED} (wrong bound upload socket); \code{INVALID\_REQUEST} (upload already \code{COMPLETED}, or sent on a download socket).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":4,"type":"CANCEL_UPLOAD","data":{"upload_id":1}}
+RES: {"kind":"RES","id":4,"status":"OK","data":{"upload_id":1,"status":"CANCELLED"}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{File Download Requests (REQ \#30--\#32)}
+
+\reqheader{DOWNLOAD\_FILE}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Authorize downloading an attached file and issue a single-use download token.}
+
+\textbf{Request \code{data} fields:} \code{file\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:}
+\code{\{"download\_id": <int>, "token": "<32-hex>", "name": "<str>", "size": <int>, "hash": "<64-hex>", "expires\_at": "<utc>"\}}.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND} (file missing); \code{PERMISSION\_DENIED} (not a member of the file's project); \code{BUSY} (all 128 download slots active).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":30,"type":"DOWNLOAD_FILE","data":{"file_id":1}}
+RES: {"kind":"RES","id":30,"status":"OK","data":{"download_id":1,"token":"7c4d...32hex...","name":"spec.pdf","size":1048576,"hash":"a3f0...","expires_at":"2026-12-28T05:12:00Z"}}
+\end{lstlisting}
+
+\reqheader{BIND\_DOWNLOAD}{\badgeFile}{\code{FILE\_BIND} (Fresh Unbound Socket)}{\badgeMut}{Bind a fresh TCP/TLS connection to a pending download grant.}
+
+\textbf{Request \code{data} fields:} \code{token} (string 1--128 chars, required); \code{download\_id} (int $\ge 1$, optional --- when supplied, \kw{MUST} match the grant associated with \code{token}).
+
+\textbf{Side effects:} Marks grant as bound (single-use) and transitions socket role to \code{CONN\_DOWNLOAD}.
+
+\textbf{Response \code{OK data}:} \code{\{"download\_id": <int>\}}.
+
+\textbf{Error cases:} \code{INVALID\_REQUEST} (sent on logged-in/bound socket, or supplied \code{download\_id} disagrees with token); \code{TRANSFER\_EXPIRED} (token unknown, expired, revoked by \code{LOGOUT}/disconnect, or already used).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":1,"type":"BIND_DOWNLOAD","data":{"download_id":1,"token":"7c4d...32hex..."}}
+RES: {"kind":"RES","id":1,"status":"OK","data":{"download_id":1}}
+\end{lstlisting}
+
+\reqheader{READ\_FILE}{\badgeFile}{\code{FILE\_DOWNLOAD} (Bound Download Socket)}{\badgeRead}{Acknowledge download start and stream file contents as ordered unicast \code{EVENT FILE\_CHUNK} frames.}
+
+\textbf{Request \code{data} fields:} \code{download\_id} (int $\ge 1$, required; must match bound socket); \code{offset} (non-negative int, optional, defaults to \code{0}; only \code{0} is supported).
+
+\textbf{Streaming sequence (normative):}
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item Server rechecks file existence and project membership inside a short DB read transaction, then releases \code{db\_lock} before opening the disk file.
+  \item Server sends \textbf{one} \code{RES OK} (\code{\{"download\_id": D, "size": S, "hash": H\}}).
+  \item Server streams $\lceil S / 32768 \rceil$ unicast \code{EVENT FILE\_CHUNK} frames on the same file socket (indices $0, 1, \dots$).
+  \item On completion, server sends unicast \code{EVENT DOWNLOAD\_COMPLETE} (\code{\{"download\_id": D, "size": S, "hash": H\}}). If revoked or a disk error occurs mid-stream, server sends unicast \code{EVENT TRANSFER\_FAILED}.
+\end{enumerate}
+
+\textbf{Error cases:} \code{INVALID\_REQUEST} (\code{offset != 0}, unbound socket, or download already started); \code{PERMISSION\_DENIED} (wrong \code{download\_id} or membership revoked); \code{NOT\_FOUND}; \code{TRANSFER\_EXPIRED}; \code{INTERNAL\_ERROR} (stored file missing on disk).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":2,"type":"READ_FILE","data":{"download_id":1,"offset":0}}
+RES: {"kind":"RES","id":2,"status":"OK","data":{"download_id":1,"size":14,"hash":"..."}}
+EV1: {"kind":"EVENT","type":"FILE_CHUNK","data":{"download_id":1,"index":0,"content_b64":"SGVsbG8gVGVhbUZsb3c="}}
+EV2: {"kind":"EVENT","type":"DOWNLOAD_COMPLETE","data":{"download_id":1,"size":14,"hash":"..."}}
+\end{lstlisting}

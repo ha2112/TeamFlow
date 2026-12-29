@@ -1,0 +1,302 @@
+% =============================================================================
+% TeamFlow — Formal Application Design & Wire Protocol Specification
+% Overleaf-ready LaTeX (compiles cleanly with standard pdfLaTeX on TeXLive)
+% =============================================================================
+\documentclass[11pt,a4paper,oneside]{report}
+
+% ---- Encoding & Typography (Overleaf pdfLaTeX-native) -----------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T5,T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[scaled=0.92]{helvet}
+\usepackage[scaled=0.86]{inconsolata}
+\usepackage{microtype}
+
+% ---- Page Geometry & Running Headers/Footers --------------------------------
+\usepackage[
+  a4paper,
+  top=2.4cm,
+  bottom=2.4cm,
+  left=2.3cm,
+  right=2.0cm,
+  headheight=24pt
+]{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{setspace}
+\setstretch{1.08}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+
+% ---- Colors (TeamFlow / Jira Ocean-Blue Academic Palette) -------------------
+\usepackage[table]{xcolor}
+\definecolor{tfblue}{HTML}{0052CC}
+\definecolor{tfblueDark}{HTML}{0747A6}
+\definecolor{tfnavy}{HTML}{172B4D}
+\definecolor{tfslate}{HTML}{42526E}
+\definecolor{tfmuted}{HTML}{5E6C84}
+\definecolor{tfsoft}{HTML}{F0F6FF}
+\definecolor{tflight}{HTML}{F4F5F7}
+\definecolor{tfborder}{HTML}{DFE1E6}
+\definecolor{tfgreen}{HTML}{006644}
+\definecolor{tfgreenBg}{HTML}{E3FCEF}
+\definecolor{tfred}{HTML}{BF2600}
+\definecolor{tfredBg}{HTML}{FFEBE6}
+\definecolor{tfamber}{HTML}{974F0C}
+\definecolor{tfamberBg}{HTML}{FFFAE6}
+\definecolor{tfpurple}{HTML}{403294}
+\definecolor{tfpurpleBg}{HTML}{EAE6FF}
+
+% ---- Tables, Lists, Callouts, Code, Diagrams --------------------------------
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+
+\usepackage[
+  colorlinks=true,
+  linkcolor=tfblue,
+  urlcolor=tfblue,
+  citecolor=tfblue,
+  bookmarks=true,
+  bookmarksnumbered=true,
+  pdftitle={TeamFlow --- Formal Application Design and Wire Protocol Specification},
+  pdfauthor={Trinh Hong Anh, Pham Duc Cuong}
+]{hyperref}
+
+% ---- Chapter & Section Styling ----------------------------------------------
+\titleformat{\chapter}[display]
+  {\normalfont\sffamily\bfseries\color{tfnavy}\raggedright}
+  {\fontsize{11}{13}\selectfont\color{tfblue}\MakeUppercase{Chapter \thechapter}}
+  {4pt}
+  {\fontsize{21}{25}\selectfont}
+  [\vspace{6pt}{\color{tfblue}\titlerule[1.2pt]}]
+\titlespacing*{\chapter}{0pt}{-12pt}{18pt}
+
+\titleformat{\section}
+  {\normalfont\sffamily\bfseries\Large\color{tfnavy}}
+  {\color{tfblue}\thesection}{0.7em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+
+\titleformat{\subsection}
+  {\normalfont\sffamily\bfseries\large\color{tfnavy}}
+  {\color{tfblueDark}\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{11pt}{4pt}
+
+\titleformat{\subsubsection}
+  {\normalfont\sffamily\bfseries\normalsize\color{tfslate}}
+  {\thesubsubsection}{0.5em}{}
+
+% ---- Headers & Footers ------------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\footnotesize\color{tfmuted}TeamFlow --- Protocol Specification v1.0}
+\fancyhead[R]{\sffamily\footnotesize\color{tfmuted}\nouppercase{\leftmark}}
+\fancyfoot[L]{\sffamily\footnotesize\color{tfmuted}Network Programming Course --- Formal Specification}
+\fancyfoot[R]{\sffamily\footnotesize\bfseries\color{tfnavy}Page \thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{tfborder}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0.4pt}
+\renewcommand{\footrule}{\hbox to\headwidth{\color{tfborder}\leaders\hrule height \footrulewidth\hfill}}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[L]{\sffamily\footnotesize\color{tfmuted}Network Programming Course --- Formal Specification}
+  \fancyfoot[R]{\sffamily\footnotesize\bfseries\color{tfnavy}Page \thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0.4pt}
+}
+
+% ---- JSON / Wire Listing Style ----------------------------------------------
+\lstdefinestyle{tfjson}{
+  basicstyle=\ttfamily\footnotesize\color{tfnavy},
+  backgroundcolor=\color{tflight},
+  frame=single,
+  rulecolor=\color{tfborder},
+  framesep=5pt,
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  aboveskip=5pt,
+  belowskip=6pt,
+  breaklines=true,
+  breakatwhitespace=false,
+  postbreak=\mbox{\textcolor{tfmuted}{$\hookrightarrow$}\space},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true
+}
+\lstset{style=tfjson}
+
+% ---- Custom Macros & Specification Boxes ------------------------------------
+\newcommand{\vn}[1]{{\fontencoding{T5}\selectfont #1}}
+\newcommand{\code}[1]{\texttt{\small\color{tfnavy}#1}}
+\newcommand{\kw}[1]{\textbf{\sffamily\small #1}} % RFC 2119 MUST / SHALL / MAY
+
+\newcommand{\badge}[3]{%
+  \tcbox[on line, boxsep=1.5pt, left=4pt, right=4pt, top=1pt, bottom=1pt,
+         colback=#1, colframe=#1, arc=2pt, fontupper=\sffamily\bfseries\scriptsize\color{#2}]{#3}%
+}
+\newcommand{\badgeKeep}{\badge{tfgreenBg}{tfgreen}{KEEP}}
+\newcommand{\badgeClose}{\badge{tfredBg}{tfred}{CLOSE}}
+\newcommand{\badgeMut}{\badge{tfsoft}{tfblue}{MUTATION}}
+\newcommand{\badgeRead}{\badge{tflight}{tfslate}{READ}}
+\newcommand{\badgeSignal}{\badge{tfamberBg}{tfamber}{SIGNAL}}
+\newcommand{\badgeFile}{\badge{tfpurpleBg}{tfpurple}{FILE SOCKET}}
+\newcommand{\badgeMain}{\badge{tfsoft}{tfblue}{MAIN SOCKET}}
+
+\newtcolorbox{normativebox}[1]{
+  enhanced,
+  breakable,
+  colback=tfsoft,
+  colframe=tfblue,
+  boxrule=0.6pt,
+  leftrule=3pt,
+  arc=2pt,
+  top=6pt, bottom=6pt, left=10pt, right=10pt,
+  fonttitle=\sffamily\bfseries\small\color{white},
+  title={#1}
+}
+
+% Request specification header block
+% #1 = REQ name, #2 = Socket/Role, #3 = Auth/Permission, #4 = Kind (Read/Mutation), #5 = Summary
+\newcommand{\reqheader}[5]{%
+  \subsubsection{\texttt{#1}}
+  \begin{tcolorbox}[
+    enhanced,
+    colback=tfsoft,
+    colframe=tfblue,
+    leftrule=3.5pt,
+    boxrule=0.5pt,
+    arc=2pt,
+    top=5pt, bottom=5pt, left=9pt, right=9pt,
+    before skip=4pt, after skip=6pt
+  ]
+    \sffamily\small
+    \textbf{\color{tfnavy}Type:} \code{#1} \hfill
+    \textbf{\color{tfnavy}Socket:} #2 \hfill
+    \textbf{\color{tfnavy}Access:} #3 \\
+    \textbf{\color{tfnavy}Kind:} #4 \\
+    \textbf{\color{tfnavy}Purpose:} #5
+  \end{tcolorbox}
+}
+
+% Event specification header block
+% #1 = EVENT name, #2 = Socket, #3 = Recipients, #4 = Trigger
+\newcommand{\evheader}[4]{%
+  \subsubsection{\texttt{#1}}
+  \begin{tcolorbox}[
+    enhanced,
+    colback=tflight,
+    colframe=tfslate,
+    leftrule=3.5pt,
+    boxrule=0.5pt,
+    arc=2pt,
+    top=5pt, bottom=5pt, left=9pt, right=9pt,
+    before skip=4pt, after skip=6pt
+  ]
+    \sffamily\small
+    \textbf{\color{tfnavy}Event:} \code{#1} \hfill
+    \textbf{\color{tfnavy}Socket:} #2 \\
+    \textbf{\color{tfnavy}Recipients:} #3 \\
+    \textbf{\color{tfnavy}Trigger:} #4
+  \end{tcolorbox}
+}
+
+% Table helpers
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.22}
+
+% =============================================================================
+\begin{document}
+
+% ---- Cover Page -------------------------------------------------------------
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{tikzpicture}[remember picture, overlay]
+    \fill[tfblue] (current page.north west) rectangle ([yshift=-1.4cm]current page.north east);
+    \fill[tfnavy] (current page.south west) rectangle ([yshift=0.8cm]current page.south east);
+  \end{tikzpicture}
+
+  \vspace*{1.6cm}
+  {\sffamily\bfseries\color{tfblue}\large NETWORK PROGRAMMING --- FINAL PROJECT SPECIFICATION\par}
+  \vspace{0.6cm}
+  {\sffamily\bfseries\color{tfnavy}\fontsize{34}{40}\selectfont TeamFlow\par}
+  \vspace{0.35cm}
+  {\sffamily\color{tfslate}\fontsize{17}{22}\selectfont Application Design \& Exhaustive Wire Protocol Specification\par}
+  \vspace{0.6cm}
+  {\color{tfblue}\rule{\textwidth}{1.6pt}}
+  \vspace{0.9cm}
+
+  {\large\color{tfslate}\raggedright
+  A Multi-User Project Collaboration System with Length-Prefixed JSON Framing over TCP/TLS~1.2+,
+  Optimistic Concurrency, Sprint Workflows, Real-Time Push Events, Dedicated File-Transfer Sockets,
+  and WebRTC Signaling.
+  \par}
+
+  \vspace{1.2cm}
+  \begin{tcolorbox}[
+    enhanced,
+    colback=tfsoft,
+    colframe=tfblue,
+    leftrule=4pt,
+    boxrule=0.6pt,
+    arc=3pt,
+    top=12pt, bottom=12pt, left=14pt, right=14pt
+  ]
+    \sffamily\small
+    \begin{tabularx}{\linewidth}{@{}L{4.2cm}Y@{}}
+      \textbf{\color{tfnavy}Document Type:}    & Formal Application Design \& Complete Wire Protocol Specification \\
+      \textbf{\color{tfnavy}Protocol Version:} & TeamFlow Wire Protocol v1.0 (\code{common/protocol.h}) \\
+      \textbf{\color{tfnavy}Coverage:}         & All 39 \code{REQ} types, All 20 \code{EVENT} types, All 22 \code{ERROR} codes, 11 SQLite tables \\
+      \textbf{\color{tfnavy}Implementation:}   & C11 Server \& CLI Client (POSIX/OpenSSL/SQLite3), Python WS Bridge, React Web UI \\
+      \textbf{\color{tfnavy}Verification:}     & 14 automated test suites, 239 / 239 checks passing, 0 compiler warnings \\
+    \end{tabularx}
+  \end{tcolorbox}
+
+  \vfill
+
+  \begin{tabularx}{\textwidth}{@{}Y L{6.2cm}@{}}
+    \textbf{\sffamily\color{tfnavy}Authors (Project Team)} & \textbf{\sffamily\color{tfnavy}Submission Details} \\
+    \midrule
+    \vn{Trịnh Hồng Anh} (HA) & Course: Network Programming \\
+    \vn{Phạm Đức Cường} (\vn{ĐC}) & Repository: \code{ha2112/TeamFlow} \\
+                                   & Date: December 2026 \\
+  \end{tabularx}
+  \vspace{1.2cm}
+\end{titlepage}
+
+% ---- Front Matter -----------------------------------------------------------
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\listoftables
+\clearpage
+
+% ---- Main Body --------------------------------------------------------------
+\pagenumbering{arabic}
+
+\input{chapters/01_overview_architecture}
+\input{chapters/02_data_model}
+\input{chapters/03_transport_framing}
+\input{chapters/04_req_auth_projects}
+\input{chapters/05_req_tasks_sprints}
+\input{chapters/06_req_messaging}
+\input{chapters/07_req_file_transfer}
+\input{chapters/08_req_calls_webrtc}
+\input{chapters/09_events_catalog}
+\input{chapters/10_errors_reliability}
+\input{chapters/11_verification_appendix}
+
+\end{document}

@@ -1,9 +1,9 @@
 // Core TeamFlow main-socket WebSocket client:
-// - Request/response correlation (id 1..2^53-1) + automatic UUID v4 operation_id
+// - Request/response correlation (id 1..2^53-1)
 // - Unaltered M1/M2-grade wire frame logging ([SEND]/[RECV] with true UTF-8 byte lengths)
 // - Idle PING (30 s), timeout (90 s), exponential-backoff auto-reconnect + auto re-LOGIN
 
-import { MUTATION_TYPES, defaultWsUrl, utf8ByteLength, utcNowMs, uuidv4 } from './protocol';
+import { defaultWsUrl, utf8ByteLength, utcNowMs } from './protocol';
 
 export class TeamFlowError extends Error {
   constructor(code, message, rawFrame = null) {
@@ -401,9 +401,6 @@ export class TeamFlowClient {
       await this.connect();
     }
     const payload = { ...data };
-    if (MUTATION_TYPES.has(type) && !payload.operation_id) {
-      payload.operation_id = options.operationId || uuidv4();
-    }
 
     const id = this.nextReqId++;
     const frame = { kind: 'REQ', id, type, data: payload };

@@ -742,14 +742,11 @@ void h_finish_upload(Req *r)
     }
     pthread_mutex_unlock(&transfer_mutex);
 
-    // Dedup keys belong to the uploading user even when FINISH_UPLOAD runs on the file socket.
+    // Effective user_id for require_member() when FINISH_UPLOAD runs on the file socket.
     r->user_override = user_id;
 
     if (already_done)
     {
-        // Replays cached result if operation_id matches; rejects if a new operation_id is used.
-        if (req_begin(r))
-            return;
         req_error(r, TF_ERR_INVALID_REQUEST, "upload %lld was already finished", upload_id);
         return;
     }

@@ -286,12 +286,8 @@ static void *upload_worker(void *arg)
     tf_bytes_to_hex(digest, 32, local_hash);
 
     // 3. FINISH_UPLOAD
-    char op[37];
-    if (tf_uuid_v4(op) < 0)
-        snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
     cJSON *fin = cJSON_CreateObject();
     cJSON_AddNumberToObject(fin, "upload_id", (double)job->upload_id);
-    cJSON_AddStringToObject(fin, TF_F_OPERATION_ID, op);
     res = rpc_file(fd, ssl, &buf, &next_id, TF_REQ_FINISH_UPLOAD, fin);
     if (res == NULL || !res_is_ok(res, &ec, &em))
     {

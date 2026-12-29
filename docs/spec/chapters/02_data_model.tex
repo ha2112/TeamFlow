@@ -1,0 +1,142 @@
+% =============================================================================
+\chapter{Data Model, Constraints, and Protocol Limits}
+\chaptermark{Data Model \& Limits}
+\label{ch:datamodel}
+% =============================================================================
+
+\section{Relational Schema (\texttt{schema.sql})}
+All persistent application state resides in a single SQLite~3 database initialized from
+\code{schema.sql} on server startup. Foreign key enforcement (\code{PRAGMA foreign\_keys = ON})
+is enabled unconditionally. The schema comprises \textbf{11 tables} and \textbf{8 secondary
+indexes}.
+
+\begin{longtable}{@{}L{2.9cm}L{6.1cm}L{6.1cm}@{}}
+  \caption{Complete SQLite~3 table catalog (all 11 tables in \code{schema.sql}).}
+  \label{tab:schema} \\
+  \toprule
+  \textbf{Table} & \textbf{Columns \& Primary Key} & \textbf{Foreign Keys \& \code{CHECK} / \code{UNIQUE} Rules} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Table} & \textbf{Columns \& Primary Key} & \textbf{Foreign Keys \& \code{CHECK} / \code{UNIQUE} Rules} \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+
+  \code{users} &
+    \code{id} (PK), \code{username}, \code{password\_hash}, \code{created\_at} &
+    \code{username UNIQUE}. \code{password\_hash} stores PBKDF2-SHA256 string (never plaintext). \\
+  \midrule
+  \code{projects} &
+    \code{id} (PK), \code{name}, \code{owner\_id}, \code{created\_at} &
+    \code{owner\_id REFERENCES users(id)}. \\
+  \midrule
+  \code{memberships} &
+    \code{user\_id}, \code{project\_id}, \code{member\_role}; PK \code{(user\_id, project\_id)} &
+    FKs to \code{users(id)} and \code{projects(id)}. \code{member\_role IN ('OWNER','MEMBER')}. \\
+  \midrule
+  \code{invitations} &
+    \code{id} (PK), \code{project\_id}, \code{inviter\_id}, \code{invitee\_id}, \code{status}, \code{created\_at} &
+    FKs to \code{projects(id)}, \code{users(id)}. \code{status DEFAULT 'PENDING'}, \code{CHECK IN ('PENDING','ACCEPTED','DECLINED')}. \\
+  \midrule
+  \code{sprints} &
+    \code{id} (PK), \code{project\_id}, \code{sprint\_num}, \code{name}, \code{status}, \code{created\_at}, \code{completed\_at} &
+    \code{project\_id REFERENCES projects(id)}, \code{sprint\_num >= 1}, \code{status IN ('ACTIVE','COMPLETED')}, \code{UNIQUE(project\_id, sprint\_num)}. \\
+  \midrule
+  \code{tasks} &
+    \code{id} (PK), \code{project\_id}, \code{title}, \code{description}, \code{assignee\_id}, \code{status}, \code{start\_date}, \code{due\_date}, \code{version}, \code{created\_at}, \code{sprint\_num} &
+    \code{status IN ('NOT\_STARTED', 'IN\_PROGRESS', 'IN\_REVIEW', 'PASSED', 'COMPLETED')}; \code{sprint\_num >= 1 DEFAULT 1}; \code{version DEFAULT 1}; \code{start\_date <= due\_date} when both non-null; composite FK \code{(assignee\_id, project\_id) REFERENCES memberships(user\_id, project\_id)}. \\
+  \midrule
+  \code{chat\_messages} &
+    \code{id} (PK), \code{project\_id}, \code{sender\_id}, \code{text}, \code{created\_at} &
+    FKs to \code{projects(id)}, \code{users(id)}. Monotonic \code{id} supports \code{after\_message\_id}. \\
+  \midrule
+  \code{direct\_messages} &
+    \code{id} (PK), \code{sender\_id}, \code{recipient\_id}, \code{text}, \code{created\_at} &
+    FKs to \code{users(id)}. \code{CHECK (sender\_id != recipient\_id)}. Monotonic \code{id} supports \code{after\_message\_id}. \\
+  \midrule
+  \code{comments} &
+    \code{id} (PK), \code{task\_id}, \code{author\_id}, \code{text}, \code{created\_at} &
+    FKs to \code{tasks(id)}, \code{users(id)}. \\
+  \midrule
+  \code{files} &
+    \code{id} (PK), \code{task\_id}, \code{name}, \code{size\_bytes}, \code{sha256}, \code{uploader\_id}, \code{storage\_path}, \code{created\_at} &
+    FKs to \code{tasks(id)}, \code{users(id)}. \code{size\_bytes BETWEEN 0 AND 10485760} (10~MiB). \code{storage\_path UNIQUE} (server-generated). \\
+  \midrule
+  \code{call\_sessions} &
+    \code{id} (PK), \code{project\_id}, \code{created\_by}, \code{sfu\_room\_id}, \code{status}, \code{created\_at} &
+    FKs to \code{projects(id)}, \code{users(id)}. \code{status IN ('ACTIVE','ENDED')}. \\
+\end{longtable}
+
+\subsection{Secondary Indexes}
+Eight indexes accelerate all hot query paths:
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{idx\_sprints\_project ON sprints(project\_id, sprint\_num)}
+  \item \code{idx\_tasks\_project ON tasks(project\_id)}
+  \item \code{idx\_chat\_project ON chat\_messages(project\_id, id)}
+  \item \code{idx\_dm\_pair ON direct\_messages(sender\_id, recipient\_id, id)}
+  \item \code{idx\_dm\_recipient ON direct\_messages(recipient\_id, sender\_id, id)}
+  \item \code{idx\_comments\_task ON comments(task\_id)}
+  \item \code{idx\_files\_task ON files(task\_id)}
+  \item \code{idx\_invitations\_invitee ON invitations(invitee\_id, status)}
+\end{itemize}
+
+\section{Normative Field Limits, Formats, and Enumerations}
+All string length limits count \textbf{UTF-8 Unicode code points} (\code{utf8\_chars()} in
+\code{server/request.c}), not raw bytes, whereas framing and file transfer limits count
+\textbf{raw bytes}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normative protocol constants and validation bounds (\code{common/protocol.h}).}
+  \label{tab:limits}
+  \small
+  \begin{tabularx}{\textwidth}{@{}L{4.5cm}L{3.1cm}Y@{}}
+    \toprule
+    \textbf{Constant / Field} & \textbf{Value / Range} & \textbf{Validation Rule} \\
+    \midrule
+    \code{TF\_DEFAULT\_PORT} & \code{3000} & Default listening port (main \& file sockets share one port). \\
+    \code{TF\_FRAME\_HEADER\_SIZE} & \code{4} bytes & Big-endian unsigned 32-bit JSON byte length $N$. \\
+    \code{TF\_FRAME\_NORMAL\_MAX} & \code{65{,}536} bytes (64~KiB) & Maximum payload for all non-SDP frames. \\
+    \code{TF\_FRAME\_HARD\_MAX} & \code{262{,}144} bytes (256~KiB) & Hard frame ceiling; only \code{RTC\_DESCRIPTION} may exceed 64~KiB. \\
+    \code{TF\_ID\_MAX} & $2^{53}-1$ & Safe IEEE-754 integer; request \code{id} and DB IDs \kw{MUST} be integers in $[1, 2^{53}-1]$. \\
+    \code{username} & 3--32 chars (register); 1--32 (login/invite) & On \code{REGISTER}, \kw{MUST NOT} contain ASCII $\le$~\code{0x20} (space/control) or \code{0x7F}. \\
+    \code{password} & 8--128 chars (register); 1--128 (login) & Stored via PBKDF2-HMAC-SHA256 (100{,}000 rounds, 16-byte salt). \\
+    \code{project.name} & 1--100 chars & Required non-empty UTF-8 string. \\
+    \code{task.title} & 1--120 chars & Required non-empty UTF-8 string. \\
+    \code{task.description} & 0--1{,}000 chars & Optional; defaults to empty string \code{""}. \\
+    \code{chat} / \code{comment} / \code{dm} \code{text} & 1--2{,}000 chars & Required non-empty UTF-8 string. \\
+    \code{file\_name} & 1--255 chars & Display metadata only; \kw{MUST NOT} contain bytes $<$~\code{0x20} or \code{0x7F}. \\
+    \code{TF\_FILE\_MAX} & \code{10{,}485{,}760} bytes (10~MiB) & 0-byte files are valid; $>10$~MiB rejected with \code{FILE\_TOO\_LARGE}. \\
+    \code{TF\_CHUNK\_RAW\_MAX} & \code{32{,}768} bytes (32~KiB) & Raw chunk cap before strict Base64 encoding ($\le 43{,}692$ Base64 chars). \\
+    \code{TF\_SHA256\_HEX\_LEN} & \code{64} hex chars & Lowercase hex SHA-256 digest of file content. \\
+    \code{TF\_TRANSFER\_TOKEN\_TTL\_SEC} & \code{60} s (CLI \code{-T}) & Expiry window for transfer tokens and idle upload inactivity. \\
+    \code{TF\_PING\_IDLE\_SEC} / \code{TIMEOUT} & \code{30} s / \code{90} s & Client idle \code{PING} interval and silent-server reconnect threshold. \\
+    Date (\code{start\_date}, \code{due\_date}) & \code{YYYY-MM-DD} or \code{null} & Strictly validated Gregorian calendar date (leap-year aware; e.g., \code{2026-02-30} rejected). \\
+    Timestamp (\code{created\_at}, etc.) & \code{YYYY-MM-DDTHH:MM:SSZ} & 20-character UTC ISO-8601 timestamp. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normative protocol enumerations.}
+  \label{tab:enums}
+  \small
+  \begin{tabularx}{\textwidth}{@{}L{3.5cm}L{5.8cm}Y@{}}
+    \toprule
+    \textbf{Enumeration} & \textbf{Wire Values} & \textbf{Semantics} \\
+    \midrule
+    Envelope \code{kind} & \code{REQ}, \code{RES}, \code{EVENT} & Client request, server reply, asynchronous server push. \\
+    Response \code{status} & \code{OK}, \code{ERROR} & Application-level reply outcome. \\
+    Member role & \code{OWNER}, \code{MEMBER} & Project ownership vs standard membership. \\
+    Invitation status & \code{PENDING}, \code{ACCEPTED}, \code{DECLINED} & Invitation lifecycle; only \code{PENDING} may be answered. \\
+    Sprint status & \code{ACTIVE}, \code{COMPLETED} & Exactly one \code{ACTIVE} sprint per project; completed sprints archive \code{COMPLETED} tasks. \\
+    Task status (5-stage) & \code{NOT\_STARTED}, \code{IN\_PROGRESS}, \code{IN\_REVIEW}, \code{PASSED}, \code{COMPLETED} & UI labels: To Do, In Progress, Review, Passed, Done. Only \code{COMPLETED} stays behind on \code{COMPLETE\_SPRINT}. \\
+    Call status & \code{ACTIVE}, \code{ENDED} & At most one \code{ACTIVE} call per project. \\
+    Transfer status & \code{PENDING}, \code{UPLOADING}, \code{COMPLETED}, \code{CANCELLED}, \code{FAILED}, \code{EXPIRED} & Reported by \code{GET\_TRANSFER\_STATUS}. \\
+    SDP \code{description.type} & \code{offer}, \code{answer} & Validated in \code{RTC\_DESCRIPTION}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

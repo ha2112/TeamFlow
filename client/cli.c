@@ -9,7 +9,6 @@
 #include "conn.h"
 #include "gantt.h"
 #include "protocol.h"
-#include "util.h"
 
 void cli_help(void)
 {
@@ -345,13 +344,9 @@ void cli_run_line(char *line)
         }
         const char *base = strrchr(w[2], '/');
         base = base ? base + 1 : w[2];
-        char op[37];
-        if (tf_uuid_v4(op) < 0)
-            snprintf(op, sizeof(op), "00000000-0000-4000-8000-000000000000");
         cJSON *data = with_id("task_id", id);
         cJSON_AddStringToObject(data, "file_name", base);
         cJSON_AddNumberToObject(data, "size", (double)st.st_size);
-        cJSON_AddStringToObject(data, TF_F_OPERATION_ID, op);
         client_send_opts(TF_REQ_UPLOAD_FILE, data,
                          (ReqOpts){.ref_id = id, .ref_size = (long long)st.st_size, .path = w[2]});
     }

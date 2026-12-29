@@ -1,0 +1,151 @@
+% =============================================================================
+\chapter{Protocol Specification: Group Chat, Task Comments, and Direct Messages (REQ \#18--\#23)}
+\chaptermark{REQ \#18--\#23: Messaging}
+\label{ch:req-messaging}
+% =============================================================================
+
+TeamFlow separates real-time communication into three strictly scoped channels: project-wide
+group chat (\code{server/h\_chat.c}), task-attached comments (\code{server/h\_comment.c}),
+and private 1-to-1 Direct Messages (\code{server/h\_dm.c}). Every channel enforces
+monotonic primary-key ordering and supports client-side display deduplication (by
+\code{message\_id} or \code{comment\_id}) across reconnect catch-up and live push overlap.
+
+% -----------------------------------------------------------------------------
+\section{Project Group Chat (\texttt{server/h\_chat.c})}
+
+\reqheader{SEND\_CHAT}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Persist and broadcast a text message to all members of a project.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{project\_id} & integer & Required & Positive integer $\ge 1$; caller must be member. \\
+  \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"message\_id": <int>, "created\_at": "<utc>"\}}.
+
+\textbf{Push \code{EVENT}:} \code{CHAT\_MESSAGE\_CREATED} (\code{\{"project\_id": P, "message": ChatMessage\}}) pushed to all project members except the requesting connection.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (empty or $>2000$ char \code{text}); \code{NOT\_FOUND}; \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":18,"type":"SEND_CHAT","data":{"project_id":1,"text":"Demo checklist is ready!"}}
+RES: {"kind":"RES","id":18,"status":"OK","data":{"message_id":1,"created_at":"2026-12-28T05:05:00Z"}}
+\end{lstlisting}
+
+\reqheader{GET\_CHAT\_HISTORY}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Retrieve ordered group chat history for a project, optionally after a cursor ID.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{3.2cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{project\_id} & integer & Required & Positive integer $\ge 1$. \\
+  \code{after\_message\_id} & int | null & Optional & Non-negative integer $\ge 0$ (defaults to \code{0}). Only messages with \code{id > after\_message\_id} are returned, ordered \code{ASC}. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"project\_id": P, "messages": [ChatMessage, ...]\}}, where each \code{ChatMessage} contains \code{message\_id}, \code{project\_id}, \code{sender\_id}, \code{sender} (username), \code{text}, \code{created\_at}.
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}, \code{INVALID\_REQUEST}, \code{NOT\_FOUND}, \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":19,"type":"GET_CHAT_HISTORY","data":{"project_id":1,"after_message_id":0}}
+RES: {"kind":"RES","id":19,"status":"OK","data":{"project_id":1,"messages":[{"message_id":1,"project_id":1,"sender_id":1,"sender":"alice","text":"Demo checklist is ready!","created_at":"2026-12-28T05:05:00Z"}]}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Task Comments (\texttt{server/h\_comment.c})}
+
+\reqheader{ADD\_COMMENT}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeMut}{Attach a comment to a task and broadcast it to all members of the task's project.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{task\_id} & integer & Required & Positive integer $\ge 1$; task's project is resolved on server. \\
+  \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"comment\_id": <int>, "created\_at": "<utc>"\}}.
+
+\textbf{Push \code{EVENT}:} \code{COMMENT\_ADDED} (\code{\{"project\_id": P, "task\_id": T, "comment": Comment\}}) pushed to all project members except requester.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST}; \code{NOT\_FOUND} (task does not exist); \code{PERMISSION\_DENIED} (caller not a member of the task's project).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":20,"type":"ADD_COMMENT","data":{"task_id":2,"text":"TLS verified across LAN."}}
+RES: {"kind":"RES","id":20,"status":"OK","data":{"comment_id":1,"created_at":"2026-12-28T05:06:00Z"}}
+\end{lstlisting}
+
+\reqheader{GET\_COMMENTS}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Retrieve all comments for a task ordered by \code{comment\_id ASC}.}
+
+\textbf{Request \code{data} fields:} \code{task\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:} \code{\{"task\_id": T, "comments": [Comment, ...]\}}, where each \code{Comment} contains \code{comment\_id}, \code{task\_id}, \code{author\_id}, \code{author} (username), \code{text}, \code{created\_at}.
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}, \code{INVALID\_REQUEST}, \code{NOT\_FOUND}, \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":21,"type":"GET_COMMENTS","data":{"task_id":2}}
+RES: {"kind":"RES","id":21,"status":"OK","data":{"task_id":2,"comments":[{"comment_id":1,"task_id":2,"author_id":1,"author":"alice","text":"TLS verified across LAN.","created_at":"2026-12-28T05:06:00Z"}]}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Private 1-to-1 Direct Messages (\texttt{server/h\_dm.c})}
+
+\reqheader{SEND\_DM}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeMut}{Send a private 1-to-1 message to another user; strictly isolated from all third parties.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{recipient\_id} & integer & Required & Positive integer $\ge 1$; \kw{MUST NOT} equal caller's \code{user\_id}; target user must exist. \\
+  \code{text} & string & Required & 1--2{,}000 UTF-8 chars. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"message\_id": <int>, "created\_at": "<utc>"\}}.
+
+\textbf{Push \code{EVENT}:} \code{DM\_RECEIVED} (\code{\{"message": DirectMessage\}}) pushed \textbf{exclusively} to \code{\{sender\_id, recipient\_id\}} (skipping the requesting connection, so the sender's other devices stay synchronized while zero third parties ever receive the event).
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad fields or \code{recipient\_id == caller}); \code{NOT\_FOUND} (target user does not exist).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":22,"type":"SEND_DM","data":{"recipient_id":2,"text":"Private note for Bob."}}
+RES: {"kind":"RES","id":22,"status":"OK","data":{"message_id":1,"created_at":"2026-12-28T05:07:00Z"}}
+\end{lstlisting}
+
+\reqheader{GET\_DM\_HISTORY}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeRead}{Retrieve ordered 1-to-1 message history strictly between the caller and \code{peer\_id}.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{3.2cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{peer\_id} & integer & Required & Positive integer $\ge 1$; \kw{MUST NOT} equal caller's \code{user\_id}; peer user must exist. \\
+  \code{after\_message\_id} & int | null & Optional & Non-negative integer $\ge 0$ (defaults to \code{0}); returns only rows with \code{id > after\_message\_id}, ordered \code{ASC}. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"peer\_id": U, "messages": [DirectMessage, ...]\}}, where each \code{DirectMessage} contains \code{message\_id}, \code{sender\_id}, \code{sender}, \code{recipient\_id}, \code{recipient}, \code{text}, \code{created\_at}.
+
+\textbf{Privacy guarantee:} The SQL predicate strictly matches \code{(sender\_id = me AND recipient\_id = peer) OR (sender\_id = peer AND recipient\_id = me)}; a third user querying \code{GET\_DM\_HISTORY} with either participant sees zero messages exchanged between the other two.
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (\code{peer\_id == caller} or invalid field); \code{NOT\_FOUND} (peer user does not exist).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":23,"type":"GET_DM_HISTORY","data":{"peer_id":2,"after_message_id":0}}
+RES: {"kind":"RES","id":23,"status":"OK","data":{"peer_id":2,"messages":[{"message_id":1,"sender_id":1,"sender":"alice","recipient_id":2,"recipient":"bob","text":"Private note for Bob.","created_at":"2026-12-28T05:07:00Z"}]}}
+\end{lstlisting}

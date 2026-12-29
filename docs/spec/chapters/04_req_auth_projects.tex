@@ -1,0 +1,255 @@
+% =============================================================================
+\chapter{Protocol Specification: Liveness, Authentication, Projects, and Invitations (REQ \#1--\#11)}
+\chaptermark{REQ \#1--\#11: Auth \& Projects}
+\label{ch:req-auth}
+% =============================================================================
+
+Every request specification in Chapters~\ref{ch:req-auth}--\ref{ch:req-calls} documents the
+exact dispatch flags enforced by \code{server/dispatch.c}, every field in \code{REQ.data}
+and \code{RES.data}, exact JSON wire examples, triggered \code{EVENT}s, and every possible
+error response. Note that \textbf{all} requests can additionally return \code{BUSY} (worker
+queue full) or \code{INTERNAL\_ERROR} (unexpected SQLite/OS failure), and any request
+invoked on the wrong socket role returns \code{INVALID\_REQUEST} (or \code{NOT\_LOGGED\_IN}
+for \code{NEED\_LOGIN} commands on an unauthenticated main socket).
+
+% -----------------------------------------------------------------------------
+\section{Liveness}
+
+\reqheader{PING}{Any (\code{flags=0})}{Public (Guest, Auth, or File Socket)}{\badgeRead}{Probe transport liveness and retrieve current server UTC clock.}
+
+\textbf{Request \code{data}:} Empty object \code{\{\}}. No parameters are read or validated.
+
+\textbf{Response \code{OK data}:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{server\_time} (string): Server UTC timestamp (\code{YYYY-MM-DDTHH:MM:SSZ}).
+\end{itemize}
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} Framing/envelope errors only (Section~\ref{sec:error-framing}); \code{BUSY} if worker queue is full.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":1,"type":"PING","data":{}}
+RES: {"kind":"RES","id":1,"status":"OK","data":{"server_time":"2026-12-28T10:00:00Z"}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Account Authentication (\texttt{server/h\_auth.c})}
+
+\reqheader{REGISTER}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeMut}{Create a new user account with PBKDF2-HMAC-SHA256 password hashing.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{username} & string & Required & 3--32 UTF-8 chars; \kw{MUST NOT} contain bytes $\le$~\code{0x20} or \code{0x7F}. \\
+  \code{password} & string & Required & 8--128 UTF-8 chars. Hashed outside \code{db\_lock} (100{,}000 PBKDF2 rounds). \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"user\_id": <int>\}}. \quad \textbf{Push \code{EVENT}s:} None.
+
+\textbf{Note:} Does \emph{not} automatically authenticate the connection; the client \kw{MUST} send \code{LOGIN} subsequently.
+
+\textbf{Error cases:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{INVALID\_REQUEST}: Already logged in (\code{GUEST\_ONLY}), invoked on file socket, missing/non-string field, length out of bounds, or \code{username} contains spaces/control chars.
+  \item \code{USERNAME\_TAKEN}: \code{username} already exists in \code{users}.
+  \item \code{INTERNAL\_ERROR}: Password hashing or SQLite insert failure.
+\end{itemize}
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":2,"type":"REGISTER","data":{"username":"alice","password":"alicepass1"}}
+RES: {"kind":"RES","id":2,"status":"OK","data":{"user_id":1}}
+ERR: {"kind":"RES","id":5,"status":"ERROR","error":{"code":"USERNAME_TAKEN","message":"username already exists"}}
+\end{lstlisting}
+
+\reqheader{LOGIN}{\badgeMain}{\code{GUEST\_ONLY} (\code{user\_id == 0})}{\badgeMut}{Authenticate a \code{GUEST} main socket and transition it to \code{AUTHENTICATED}.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{username} & string & Required & 1--32 UTF-8 chars. \\
+  \code{password} & string & Required & 1--128 UTF-8 chars. Verified in constant time (\code{CRYPTO\_memcmp}). \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"user\_id": <int>, "username": "<string>"\}}. \quad \textbf{Push \code{EVENT}s:} None.
+
+\textbf{Multiple concurrent sessions:} The same user \kw{MAY} authenticate on multiple simultaneous connections (e.g., CLI + browser); push events target all authenticated sessions of a user except the requesting connection.
+
+\textbf{Error cases:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{INVALID\_REQUEST}: Already logged in, invoked on file socket, or missing/invalid field.
+  \item \code{INVALID\_CREDENTIALS}: Unknown username \emph{or} wrong password (identical error message prevents user enumeration).
+\end{itemize}
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":3,"type":"LOGIN","data":{"username":"alice","password":"alicepass1"}}
+RES: {"kind":"RES","id":3,"status":"OK","data":{"user_id":1,"username":"alice"}}
+ERR: {"kind":"RES","id":4,"status":"ERROR","error":{"code":"INVALID_CREDENTIALS","message":"invalid username or password"}}
+\end{lstlisting}
+
+\reqheader{LOGOUT}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeMut}{End the authenticated session and return the main socket to \code{GUEST}.}
+
+\textbf{Request \code{data}:} Empty object \code{\{\}}. \quad \textbf{Response \code{OK data}:} Empty object \code{\{\}}.
+
+\textbf{Side effects (normative):}
+\begin{enumerate}[leftmargin=2em,itemsep=1pt]
+  \item Sets \code{conn->user\_id = 0} (connection stays open in \code{GUEST} state).
+  \item Calls \code{file\_revoke\_session(conn->id)}: revokes all pending/bound upload and download tokens created by this main connection (subsequent file-socket ops fail with \code{TRANSFER\_EXPIRED}).
+  \item Calls \code{call\_on\_conn\_leave(conn)}: detaches this connection from any active call and pushes \code{EVENT PARTICIPANT\_LEFT} to remaining call peers.
+\end{enumerate}
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN} (guest); \code{INVALID\_REQUEST} (file socket).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":15,"type":"LOGOUT","data":{}}
+RES: {"kind":"RES","id":15,"status":"OK","data":{}}
+\end{lstlisting}
+
+% -----------------------------------------------------------------------------
+\section{Projects and Invitations (\texttt{server/h\_project.c})}
+
+\reqheader{LIST\_PROJECTS}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeRead}{List all projects of which the authenticated user is a member, ordered by \code{project\_id}.}
+
+\textbf{Request \code{data}:} Empty object \code{\{\}}.
+
+\textbf{Response \code{OK data}:} \code{\{"projects": [ProjectSummary, ...]\}}, where each \code{ProjectSummary} contains:
+\code{project\_id} (int), \code{name} (string), \code{owner\_id} (int), \code{member\_role} (\code{"OWNER"|"MEMBER"}), \code{created\_at} (UTC string).
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (file socket).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":4,"type":"LIST_PROJECTS","data":{}}
+RES: {"kind":"RES","id":4,"status":"OK","data":{"projects":[{"project_id":1,"name":"TeamFlow Release","owner_id":1,"member_role":"OWNER","created_at":"2026-12-28T05:00:00Z"}]}}
+\end{lstlisting}
+
+\reqheader{GET\_PROJECT}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{Fetch metadata for a single project.}
+
+\textbf{Request \code{data} fields:} \code{project\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:} \code{\{"project": \{"project\_id": <int>, "name": "<str>", "owner\_id": <int>, "created\_at": "<utc>"\}\}}.
+
+\textbf{Push \code{EVENT}s:} None.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (missing/non-positive \code{project\_id}); \code{NOT\_FOUND} (project does not exist); \code{PERMISSION\_DENIED} (caller is not a member of \code{project\_id}).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":5,"type":"GET_PROJECT","data":{"project_id":1}}
+RES: {"kind":"RES","id":5,"status":"OK","data":{"project":{"project_id":1,"name":"TeamFlow Release","owner_id":1,"created_at":"2026-12-28T05:00:00Z"}}}
+\end{lstlisting}
+
+\reqheader{GET\_PROJECT\_MEMBERS}{\badgeMain}{\code{NEED\_LOGIN} + Project Member}{\badgeRead}{List all members of a project with usernames and roles, ordered by \code{user\_id}.}
+
+\textbf{Request \code{data} fields:} \code{project\_id} (int $\ge 1$, required).
+
+\textbf{Response \code{OK data}:} \code{\{"project\_id": <int>, "members": [\{"user\_id": <int>, "username": "<str>", "member\_role": "OWNER"|"MEMBER"\}, ...]\}}.
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}, \code{INVALID\_REQUEST}, \code{NOT\_FOUND}, \code{PERMISSION\_DENIED}.
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":6,"type":"GET_PROJECT_MEMBERS","data":{"project_id":1}}
+RES: {"kind":"RES","id":6,"status":"OK","data":{"project_id":1,"members":[{"user_id":1,"username":"alice","member_role":"OWNER"},{"user_id":2,"username":"bob","member_role":"MEMBER"}]}}
+\end{lstlisting}
+
+\reqheader{CREATE\_PROJECT}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeMut}{Atomically create a project, assign caller as \code{OWNER}, and initialize \code{Sprint 1} (\code{ACTIVE}).}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{name} & string & Required & 1--100 UTF-8 characters. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"project\_id": <int>\}}. \quad \textbf{Push \code{EVENT}s:} None.
+
+\textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (bad \code{name}).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":7,"type":"CREATE_PROJECT","data":{"name":"TeamFlow Release"}}
+RES: {"kind":"RES","id":7,"status":"OK","data":{"project_id":1}}
+\end{lstlisting}
+
+\reqheader{INVITE\_MEMBER}{\badgeMain}{\code{NEED\_LOGIN} + Project \code{OWNER} Only}{\badgeMut}{Invite an existing user to a project by \code{user\_id} or \code{username}.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{2.0cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{project\_id} & integer & Required & Positive integer $\ge 1$. \\
+  \code{user\_id} & integer & Conditional & Positive integer $\ge 1$. At least one of \code{user\_id} or \code{username} \kw{MUST} be provided. If both are present, \code{user\_id} takes precedence. \\
+  \code{username} & string & Conditional & 1--32 UTF-8 chars; resolved to \code{users.id} \emph{after} verifying caller is project owner. \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"invitation\_id": <int>, "status": "PENDING"\}}.
+
+\textbf{Push \code{EVENT}:} Unicast \code{INVITATION\_CREATED} pushed to all authenticated sessions of the invitee (not broadcast to other users).
+
+\textbf{Error cases:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{NOT\_LOGGED\_IN}.
+  \item \code{NOT\_FOUND}: Project does not exist, or target \code{user\_id}/\code{username} does not exist.
+  \item \code{PERMISSION\_DENIED}: Caller is not the project \code{OWNER} (checked \emph{before} target user lookup to prevent username enumeration).
+  \item \code{INVALID\_REQUEST}: Neither \code{user\_id} nor \code{username} supplied, target is already a member, or target already has a \code{PENDING} invitation for this project.
+\end{itemize}
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":8,"type":"INVITE_MEMBER","data":{"project_id":1,"username":"bob"}}
+RES: {"kind":"RES","id":8,"status":"OK","data":{"invitation_id":1,"status":"PENDING"}}
+\end{lstlisting}
+
+\reqheader{LIST\_INVITATIONS}{\badgeMain}{\code{NEED\_LOGIN}}{\badgeRead}{List invitations addressed to the authenticated user, optionally filtered by status.}
+
+\textbf{Request \code{data} fields:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{status} (string, optional): One of \code{"PENDING"}, \code{"ACCEPTED"}, \code{"DECLINED"}. When omitted, all invitations for the caller are returned ordered by \code{invitation\_id}.
+\end{itemize}
+
+\textbf{Response \code{OK data}:} \code{\{"invitations": [Invitation, ...]\}}, where each \code{Invitation} contains:
+\code{invitation\_id} (int), \code{project\_id} (int), \code{project\_name} (string), \code{inviter\_id} (int), \code{inviter} (string username), \code{status} (enum), \code{created\_at} (UTC string).
+
+\textbf{Push \code{EVENT}s:} None. \quad \textbf{Error cases:} \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (invalid \code{status} value).
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":9,"type":"LIST_INVITATIONS","data":{"status":"PENDING"}}
+RES: {"kind":"RES","id":9,"status":"OK","data":{"invitations":[{"invitation_id":1,"project_id":1,"project_name":"TeamFlow Release","inviter_id":1,"inviter":"alice","status":"PENDING","created_at":"2026-12-28T05:01:00Z"}]}}
+\end{lstlisting}
+
+\reqheader{RESPOND\_INVITE}{\badgeMain}{\code{NEED\_LOGIN} (Invitee Only)}{\badgeMut}{Accept or decline a \code{PENDING} project invitation atomically.}
+
+\textbf{Request \code{data} fields:}
+
+\begin{tabularx}{\textwidth}{@{}L{2.8cm}L{1.8cm}L{1.7cm}Y@{}}
+  \toprule
+  \textbf{Field} & \textbf{Type} & \textbf{Req?} & \textbf{Constraints} \\
+  \midrule
+  \code{invitation\_id} & integer & Required & Positive integer $\ge 1$. \\
+  \code{accept} & boolean & Required & \code{true} (accepts \& inserts \code{MEMBER} row in one transaction) or \code{false} (declines). \\
+  \bottomrule
+\end{tabularx}
+
+\textbf{Response \code{OK data}:} \code{\{"project\_id": <int>, "status": "ACCEPTED"|"DECLINED"\}}.
+
+\textbf{Push \code{EVENT}:} If \code{accept == true}, pushes \code{EVENT MEMBER\_JOINED} to all members of \code{project\_id} (except the requesting connection). No event is sent on decline.
+
+\textbf{Error cases:}
+\begin{itemize}[leftmargin=2em,itemsep=1pt]
+  \item \code{NOT\_LOGGED\_IN}; \code{INVALID\_REQUEST} (missing/non-boolean \code{accept} or invalid \code{invitation\_id}).
+  \item \code{NOT\_FOUND}: Invitation does not exist \emph{or} belongs to another user (identical response prevents leaking invitation existence).
+  \item \code{INVITATION\_NOT\_PENDING}: Invitation was already \code{ACCEPTED} or \code{DECLINED}.
+\end{itemize}
+
+\begin{lstlisting}
+REQ: {"kind":"REQ","id":10,"type":"RESPOND_INVITE","data":{"invitation_id":1,"accept":true}}
+RES: {"kind":"RES","id":10,"status":"OK","data":{"project_id":1,"status":"ACCEPTED"}}
+\end{lstlisting}
