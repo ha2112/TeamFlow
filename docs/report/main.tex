@@ -1,7 +1,6 @@
 % =============================================================================
 % TeamFlow — Network Programming Project Report (IT4062, SoICT, HUST)
-% Clean academic article style, progressive depth from Abstract to Implementation
-% Compiles cleanly with pdfLaTeX / latexmk (VS Code LaTeX Workshop or Overleaf)
+% Streamlined, visual-first, progressive 6-part architecture & walkthrough report
 % =============================================================================
 \documentclass[11pt,a4paper]{article}
 
@@ -15,14 +14,14 @@
 % ---- Page Geometry ----------------------------------------------------------
 \usepackage[
   a4paper,
-  top=2.4cm,
-  bottom=2.4cm,
-  left=2.5cm,
-  right=2.5cm
+  top=2.3cm,
+  bottom=2.3cm,
+  left=2.4cm,
+  right=2.4cm
 ]{geometry}
 \usepackage{setspace}
-\setstretch{1.08}
-\setlength{\parskip}{5pt}
+\setstretch{1.07}
+\setlength{\parskip}{4.5pt}
 \setlength{\parindent}{0pt}
 \setlength{\emergencystretch}{3em}
 
@@ -35,11 +34,12 @@
 \definecolor{codecmt}{HTML}{57606A}
 \definecolor{boxfill}{HTML}{F5F7FA}
 \definecolor{boxstroke}{HTML}{4A5568}
-\definecolor{accentfill}{HTML}{EDF2F7}
+\definecolor{accentfill}{HTML}{EAF1F8}
+\definecolor{softgreen}{HTML}{ECF7F0}
+\definecolor{softamber}{HTML}{FFF8E6}
 
 \usepackage{graphicx}
 \usepackage{booktabs}
-\usepackage{longtable}
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{enumitem}
@@ -47,7 +47,7 @@
 \usepackage{placeins}
 \usepackage{listings}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.multipart,fit,calc,backgrounds}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
 
 \usepackage[
   colorlinks=true,
@@ -65,7 +65,7 @@
 \newcommand{\code}[1]{\texttt{\small #1}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
-\renewcommand{\arraystretch}{1.18}
+\renewcommand{\arraystretch}{1.15}
 
 \lstdefinestyle{wire}{
   basicstyle=\ttfamily\footnotesize,
@@ -75,8 +75,8 @@
   framesep=5pt,
   xleftmargin=2pt,
   xrightmargin=2pt,
-  aboveskip=6pt,
-  belowskip=6pt,
+  aboveskip=5pt,
+  belowskip=5pt,
   breaklines=true,
   breakatwhitespace=false,
   columns=fullflexible,
@@ -96,8 +96,8 @@
   framesep=5pt,
   xleftmargin=2pt,
   xrightmargin=2pt,
-  aboveskip=6pt,
-  belowskip=6pt,
+  aboveskip=5pt,
+  belowskip=5pt,
   breaklines=true,
   columns=fullflexible,
   keepspaces=true,
@@ -106,10 +106,19 @@
 }
 \lstset{style=wire}
 
+% Short intuition banner at the start of each section
+\newcommand{\bigpicture}[1]{%
+  \noindent\fcolorbox{codeborder}{boxfill}{%
+    \parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{%
+      \small\textbf{Big picture:} #1%
+    }%
+  }\par\vspace{4pt}%
+}
+
 % =============================================================================
 \begin{document}
 
-% ---- Title Page (HUST / SoICT IT4062 format) --------------------------------
+% ---- Cover Page (HUST / SoICT IT4062 format) --------------------------------
 \begin{titlepage}
   \centering
   \vspace*{0.8cm}
@@ -143,1125 +152,789 @@
   \vspace{0.8cm}
 \end{titlepage}
 
-% ---- Abstract & Contents ----------------------------------------------------
-\pagenumbering{roman}
+% ---- Abstract & Contents (Page 1, clean and scannable) ----------------------
+\pagenumbering{arabic}
 
 \section*{Abstract}
 \addcontentsline{toc}{section}{Abstract}
-Coordinating software teams over a network requires solving four interdependent systems
-problems at once: turning a raw byte stream into unambiguous messages, serving many active
-users concurrently without letting slow peers or large file transfers stall interactive work,
-preserving consistent shared state under simultaneous edits, and securing both control traffic
-and real-time multimedia sessions. This report presents \textbf{TeamFlow}, a complete
-client--server project management and team collaboration system written from scratch in
-\textbf{C11} using POSIX sockets, POSIX threads, SQLite~3, and OpenSSL~3. TeamFlow implements
-a documented 4-byte length-prefixed UTF-8 JSON application protocol comprising \textbf{39}
-client request actions, \textbf{20} real-time server push events, and \textbf{22} structured
-error codes over a single TCP/TLS~1.2+ port. The server combines a single \code{select()} I/O
-thread (handling OpenSSL \code{SSL\_pending()}) with a bounded worker pool, per-connection
-request ordering, SQLite \code{BEGIN IMMEDIATE} transactions with optimistic task versioning
-(\code{expected\_version}), and commit-before-notify event broadcasting. Large binary
-attachments (up to 10~MiB with streaming SHA-256 verification) run over dedicated short-lived
-file sockets so interactive chat, comments, direct messages, sprint updates, and WebRTC
-signaling remain responsive. Alongside the native C11 terminal client (with live ASCII Gantt
-charts and exponential-backoff auto-reconnect), a zero-dependency Python~3 WebSocket-to-TCP/TLS
-bridge connects a Jira-inspired React web workspace and live WebRTC video calls to the exact
-same C server. All \textbf{14 automated test suites (239 checks)} pass with \textbf{0 compiler
+\textbf{TeamFlow} is a multi-user project management and real-time team collaboration system
+implemented in \textbf{C11} (POSIX sockets, POSIX threads, SQLite~3, and OpenSSL~3), paired
+with a native C11 terminal client, a zero-dependency Python~3 WebSocket-to-TCP/TLS bridge, and
+a Jira-inspired React web workspace. Rather than bolting features onto a framework, TeamFlow
+explicitly solves four core network-programming problems across six progressive architectural
+layers: (1)~building and bootstrapping a durable server with dual-channel wire logging and an
+11-table SQLite schema; (2)~framing UTF-8 JSON \code{REQ}/\code{RES}/\code{EVENT} envelopes
+over TCP/TLS~1.2+ with \code{SSL\_pending()}; (3)~multiplexing concurrent clients through one
+\code{select()} I/O thread and an 8-worker bounded pool with reference-counted connections and
+commit-before-notify push; (4)~offloading 10~MiB SHA-256 file transfers to short-lived
+secondary sockets so interactive chat and tasks never stall; (5)~separating WebRTC video media
+(DTLS-SRTP over UDP, P2P mesh or optional Janus SFU) from TCP/TLS call signaling; and
+(6)~serving both a 4-thread C11 CLI client and a browser React UI through the exact same wire
+protocol. All \textbf{14 automated test suites (239 checks)} pass with \textbf{0 compiler
 warnings}.
 
-\vspace{0.35cm}
-\noindent\textbf{How to read this report.} The report progresses from high-level goals to
-implementation details: Section~1 introduces the problem, actors, and business rules; Section~2
-explains the architecture, database schema, and key trade-offs; Section~3 specifies the wire
-protocol, framing, state machine, message flows, and errors; Section~4 walks through the C11
-implementation; Section~5 evaluates correctness, concurrency, security, and recovery with live
-traces; and Section~6 concludes with limitations and future work, followed by build
-instructions (Appendix~A) and the React web client (Appendix~B).
-
-\newpage
-{\setlength{\parskip}{1.5pt}
+\vspace{-0.1cm}
+{\makeatletter
+\renewcommand*\l@section[2]{%
+  \ifnum \c@tocdepth >\z@
+    \addpenalty\@secpenalty
+    \addvspace{0.38em \@plus\p@}%
+    \setlength\@tempdima{1.5em}%
+    \begingroup
+      \parindent \z@ \rightskip \@pnumwidth
+      \parfillskip -\@pnumwidth
+      \leavevmode \bfseries
+      \advance\leftskip\@tempdima
+      \hskip -\leftskip
+      #1\nobreak\hfil \nobreak\hb@xt@\@pnumwidth{\hss #2}\par
+    \endgroup
+  \fi}
+\makeatother
+\setstretch{0.96}\setlength{\parskip}{0pt}\small
 \tableofcontents}
 \newpage
-\pagenumbering{arabic}
 
 % =============================================================================
-\section{Introduction and Requirements}
+\section{Build System, Server Startup, Logging, and Database}
 % =============================================================================
+\bigpicture{Before listening for a single network packet, TeamFlow compiles its C11 modules into
+three binaries and initializes four foundational subsystems in order: CLI options, dual-channel
+wire logging, a relational SQLite database, and an external binary file directory.}
 
-\subsection{Problem and Objectives}
-A software project team rarely works in isolation: several members simultaneously update task
-statuses, discuss issues in project chat, attach build artifacts, and jump on video calls.
-Over an unreliable network, each user acts on a local screen that may already be stale a
-fraction of a second after it was loaded. Building a reliable collaborative application
-directly on TCP sockets therefore requires solving four problems together:
-\begin{itemize}[leftmargin=1.6em]
-  \item \textbf{Communication and framing.} TCP delivers an unstructured byte stream, not
-        discrete messages~\cite{rfc9293}. A single \code{send()} may arrive fragmented across
-        several \code{recv()} calls, or multiple messages may coalesce into one buffer. The
-        application protocol must define exact frame boundaries, structured request/response
-        correlation, asynchronous server push notifications, and error recovery rules.
-  \item \textbf{Concurrency and isolation.} Dozens of clients remain connected at once. A
-        flooding client, a slow reader, or a 10~MiB file upload must not block another user's
-        chat message or task update.
-  \item \textbf{Consistency under concurrent edits.} Two members may edit the same task at the
-        same instant, or a client may disconnect mid-session. Every state change must execute
-        atomically, reject stale overwrites cleanly, and notify peers only after the change is
-        durably committed.
-  \item \textbf{Security and real-time media.} Credentials and project data must be protected
-        in transit (TLS~1.2+) and at rest (salted PBKDF2 hashes), strict tenant boundaries must
-        block outsiders, and audio/video calls require signaling large WebRTC SDP payloads
-        without reinventing unreliable media transport in C.
-\end{itemize}
+\subsection{Build Pipeline and Server Startup (\texttt{Makefile}, \texttt{server/main.c})}
+The \code{Makefile} declares three object lists---\code{COMMON\_OBJS} (shared framing, TLS,
+JSON, crypto helpers), \code{SERVER\_OBJS}, and \code{CLIENT\_OBJS}---and compiles in two
+stages: each \code{.c} file compiles independently to \code{.o} (so edits rebuild only changed
+modules) before linking against \code{sqlite3}, \code{libssl}/\code{libcrypto} (via
+\code{pkg-config}), and \code{pthread} to produce \code{server/server}, \code{client/client},
+and \code{tools/rawclient}. Additional targets provide \code{make web}, \code{make test}, and
+\code{make clean}.
 
-The objective of this project (Topic~8: \emph{Online Task Management Application}) is a
-complete, verified client--server system in C that addresses all four problems transparently:
-an explicitly specified application protocol with unaltered wire-level logging, a concurrent
-socket server, an embedded relational database with optimistic locking, dedicated-socket file
-transfers, TLS encryption, WebRTC call signaling, and repeatable automated tests covering every
-requirement.
-
-\subsection{Scope and Technologies}
-TeamFlow is designed for small-to-medium project teams coordinated by a central server.
-Multi-server clustering, email verification, and server-side media transcoding are outside the
-scope. Every client---whether the native C11 terminal client or the browser React workspace---talks
-exclusively through the documented TeamFlow wire protocol.
-
-\begin{itemize}[leftmargin=1.6em]
-  \item \textbf{Core server and CLI client:} Written in \textbf{C11} (compiled with GCC~15.2,
-        \code{-std=c11 -Wall -Wextra -O2 -g}) using POSIX sockets over IPv4~\cite{posix2024},
-        POSIX threads (\code{pthread}), \textbf{SQLite~3.46} for ACID storage~\cite{sqlite},
-        \textbf{OpenSSL~3.5} for TLS~1.2+, PBKDF2-HMAC-SHA256, SHA-256, and CSPRNG
-        tokens~\cite{openssl}, and vendored \textbf{cJSON~1.7.18}~\cite{cjson}. No networking
-        framework is used; all framing, multiplexing, locking, and TLS non-blocking I/O live in
-        our own C code.
-  \item \textbf{WebRTC bridge and Web UI:} A zero-dependency Python~3 standard-library bridge
-        (\code{tools/call\_bridge.py}) translates RFC~6455 WebSocket frames~\cite{rfc6455}
-        one-to-one into TeamFlow TCP/TLS connections, serving a Jira-inspired React web client
-        (\code{web/}) and supporting real webcam/microphone WebRTC calls~\cite{rfc8825} plus an
-        optional Janus VideoRoom SFU container (\code{docker-compose.yml}).
-  \item \textbf{Verification environment:} 14 automated end-to-end test suites (shell, C, and
-        Python~3) verified on Ubuntu~26.04 under WSL~2, with M0--M2 also verified on macOS.
-\end{itemize}
-
-\subsection{Actors and Functional Requirements}
-TeamFlow enforces hierarchical, project-scoped roles checked on the server for every request.
-Figure~\ref{fig:usecase} and Table~\ref{tab:actors} summarize what each actor can do.
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\footnotesize,
-    uc/.style={ellipse, draw=boxstroke, fill=boxfill, minimum width=3.3cm, minimum height=0.62cm,
-               align=center, inner sep=2pt},
-    sys/.style={draw=boxstroke, rounded corners=3pt, line width=0.8pt},
-    arr/.style={-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.65pt}
-  ]
-    % Left column: Guest + Authenticated / Member core (connected directly from left)
-    \node[uc] (reg)   at (0, 4.1)   {Register / Login};
-    \node[uc] (proj)  at (0, 3.15)  {Create / List projects};
-    \node[uc] (invr)  at (0, 2.2)   {Accept / Decline invites};
-    \node[uc] (dm)    at (0, 1.25)  {1-to-1 Direct Messages*};
-    \node[uc] (task)  at (0, 0.3)   {Tasks, 5-stage Sprints*};
-    \node[uc] (gantt) at (0, -0.65) {Live Gantt timeline};
-
-    % Right column: Collaboration & Owner governance (connected cleanly from right)
-    \node[uc] (inv)   at (4.7, 4.1)   {Invite member (ID/name*)};
-    \node[uc] (endc)  at (4.7, 3.15)  {End active call};
-    \node[uc] (chat)  at (4.7, 2.2)   {Group chat \& comments};
-    \node[uc] (file)  at (4.7, 1.25)  {Upload / Download files};
-    \node[uc] (call)  at (4.7, 0.3)   {Start / Join WebRTC call};
-    \node[uc] (rec)   at (4.7, -0.65) {Reconnect \& catch-up};
-
-    \begin{pgfonlayer}{background}
-      \node[sys, fit=(reg)(gantt)(inv)(rec), inner sep=12pt,
-            label={[font=\sffamily\bfseries\small]above:TeamFlow Collaboration System}] {};
-    \end{pgfonlayer}
-
-    % Stick-figure macro
-    \newcommand{\actor}[3]{
-      \begin{scope}[shift={(#1,#2)}]
-        \draw[line width=0.8pt] (0,0.34) circle (0.13);
-        \draw[line width=0.8pt] (0,0.21) -- (0,-0.15);
-        \draw[line width=0.8pt] (-0.20,0.07) -- (0.20,0.07);
-        \draw[line width=0.8pt] (0,-0.15) -- (-0.17,-0.43);
-        \draw[line width=0.8pt] (0,-0.15) -- (0.17,-0.43);
-        \node[below=0.48cm, align=center, font=\sffamily\footnotesize\bfseries] at (0,0) {#3};
-      \end{scope}
-    }
-
-    \actor{-3.7}{4.0}{Guest}
-    \actor{-3.7}{1.2}{Authenticated /\\Project Member}
-    \actor{8.6}{3.6}{Project\\Owner}
-    \actor{8.6}{0.7}{Project\\Member}
-
-    % Left side connections (zero crossings)
-    \draw[arr] (-3.35,4.1) -- (reg.west);
-    \draw[arr] (-3.35,1.65) -- (proj.west);
-    \draw[arr] (-3.35,1.45) -- (invr.west);
-    \draw[arr] (-3.35,1.25) -- (dm.west);
-    \draw[arr] (-3.35,1.05) -- (task.west);
-    \draw[arr] (-3.35,0.85) -- (gantt.west);
-
-    % Right side connections (zero crossings)
-    \draw[arr] (8.25,3.8) -- (inv.east);
-    \draw[arr] (8.25,3.55) -- (endc.east);
-    \draw[arr, dashed] (8.6,2.75) -- node[right, font=\sffamily\scriptsize]{inherits} (8.6,1.25);
-    \draw[arr] (8.25,1.05) -- (chat.east);
-    \draw[arr] (8.25,0.85) -- (file.east);
-    \draw[arr] (8.25,0.65) -- (call.east);
-    \draw[arr] (8.25,0.45) -- (rec.east);
-  \end{tikzpicture}}
-  \caption{Use case diagram of TeamFlow. \code{PING} and \code{LOGOUT} are available to active
-  sessions and omitted for clarity; items marked * are extensions beyond the original proposal.}
-  \label{fig:usecase}
-\end{figure}
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{2.7cm}Y@{}}
-    \toprule
-    \textbf{Actor} & \textbf{Functions} \\
-    \midrule
-    Guest & Probe liveness (\code{PING}); register a new account; log in. \\
-    Authenticated User & Log out; create or list own projects; view and accept/decline own
-      invitations; send and read private 1-to-1 Direct Messages*; inspect or cancel own uploads. \\
-    Project Member & View project details and member list; create/update tasks and change
-      5-stage workflow statuses* with optimistic version checks; complete sprints* (carrying
-      unfinished tasks forward); view live Gantt charts; post/read project group chat and task
-      comments; upload/download up to 10~MiB attachments on a separate file socket; start/join
-      WebRTC calls and exchange SDP/ICE signals. \\
-    Project Owner & All Project Member functions plus owner-exclusive governance: invite
-      existing users by \code{user\_id} or \code{username}* and permanently end an active call. \\
-    System & Print unaltered \code{[SEND]}/\code{[RECV]} frames on both peers; write
-      password-redacted UTC logs; enforce TLS~1.2+ and tenant ACLs; persist all state in
-      SQLite~3; auto-detach call participants and revoke transfer grants on logout/disconnect. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Functional requirements by actor. Items marked * extend the original proposal.}
-  \label{tab:actors}
-\end{table}
-
-\subsection{Non-functional Requirements and Business Rules}
-The server supports up to \textbf{128 concurrent TCP/TLS sockets} managed by a configurable
-worker pool (default \textbf{8 worker threads}, bounded queue of \textbf{256 jobs}). Malformed
-input, abrupt disconnects, slow receivers (bounded by a 2~s \code{SO\_SNDTIMEO}), and full
-queues must never crash the server or corrupt persisted state. The core business rules are:
-\begin{itemize}[leftmargin=1.6em]
-  \item \textbf{Identity and credentials.} Usernames are 3--32 UTF-8 characters without spaces
-        or control bytes ($\le$~\code{0x20} or \code{0x7F}); passwords are 8--128 characters
-        hashed with PBKDF2-HMAC-SHA256 (100{,}000 iterations, 16-byte random salt)~\cite{rfc8018}
-        and verified in constant time.
-  \item \textbf{Project membership and tasks.} Only the project owner may invite users or end a
-        call. A task assignee must belong to the project (enforced in both SQL and handler
-        logic), dates must be valid Gregorian \code{YYYY-MM-DD} with \code{start\_date <= due\_date},
-        and status must be one of \code{NOT\_STARTED}, \code{IN\_PROGRESS}, \code{IN\_REVIEW},
-        \code{PASSED}, or \code{COMPLETED}. Every task carries a \code{version} incremented on
-        every update; stale writes receive \code{VERSION\_CONFLICT}.
-  \item \textbf{Sprints.} Every project has one \code{ACTIVE} sprint at a time. Calling
-        \code{COMPLETE\_SPRINT} archives \code{COMPLETED} tasks in Sprint~$N$ and carries all
-        unfinished tasks into Sprint~$N+1$ (incrementing their \code{version}).
-  \item \textbf{Files and privacy.} Attachments are capped at 10~MiB in 32~KiB Base64 chunks
-        with streaming SHA-256 verification and server-generated disk paths (neutralizing
-        \code{../} traversal). Transfer tokens expire after 60~s (\code{-T}) and are revoked
-        immediately on \code{LOGOUT} or disconnect. Direct messages enforce
-        \code{sender\_id != recipient\_id} and are strictly invisible to third parties.
-  \item \textbf{Commit-before-notify.} A response \code{RES OK} and real-time \code{EVENT}
-        pushes are emitted only \emph{after} SQLite \code{COMMIT} succeeds; the requesting
-        connection is skipped in broadcasts so clients never receive echoes of their own writes.
-\end{itemize}
-
-% =============================================================================
-\section{System Architecture and Design}
-% =============================================================================
-
-\subsection{Overall Architecture}
-TeamFlow uses a centralized client--server architecture (Figure~\ref{fig:arch}) because
-membership enforcement, optimistic task versioning, message ordering, and single-active-call
-arbitration require a single authoritative state store. Both interactive sessions and
-short-lived file transfers connect to the \textbf{same TCP/TLS port} (default \code{3000});
-the first authenticating or binding request assigns each connection's lifetime role.
-
-\textbf{Clients.} The native C11 terminal client (\code{client/client}) runs three cooperating
-threads: the main thread parses user commands, a dedicated receive thread reads framed
-responses/events (and drives exponential-backoff reconnection), and an idle timer thread sends
-\code{PING} probes. File transfers spawn background worker threads that open separate TCP/TLS
-file sockets so typing chat commands never stalls. Browser users connect to
-\code{tools/call\_bridge.py}, which serves the React SPA and opens one dedicated TCP/TLS
-backend socket per browser WebSocket (including separate WebSockets for file uploads/downloads).
-
-\textbf{Server.} Rather than spawning an unbounded thread per client, the server runs one
-\code{select()} I/O thread (\code{server/net.c}) backed by a fixed worker pool
-(\code{server/pool.c}). Each accepted connection owns a dynamic receive buffer (\code{FrameBuf}),
-an optional OpenSSL \code{SSL*} handle, a per-connection \code{send\_mutex}, and a \code{busy}
-flag ensuring at most \textbf{one job is in flight per connection}. Every request passes
-through a single uniform pipeline (\code{server/dispatch.c}):
-\begin{enumerate}[leftmargin=1.8em,itemsep=1pt]
-  \item Cut a length-prefixed frame in the I/O thread, log raw \code{[RECV]}, and submit it to
-        the bounded job queue (answering \code{RES ERROR BUSY} immediately if the queue is full).
-  \item Validate strict UTF-8, JSON object syntax, \code{kind == "REQ"}, safe integer \code{id},
-        and the 64~KiB normal / 256~KiB SDP size cap.
-  \item Match \code{type} in the dispatch table and verify socket role and login state.
-  \item Open a SQLite \code{BEGIN IMMEDIATE} transaction under \code{db\_lock}, verify project
-        membership/ownership and input rules, and apply changes atomically.
-  \item \code{COMMIT} (or \code{ROLLBACK} on error) and release \code{db\_lock}.
-  \item Send \code{RES OK} (or \code{RES ERROR}) to the requester, then push queued
-        \code{EVENT} frames to authorized online sessions without holding any lock during I/O.
-  \item Clear \code{c->busy} and write one byte to \code{wake\_pipe} so \code{select()}
-        immediately resumes reading the next pipelined frame from that socket.
-\end{enumerate}
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\footnotesize,
-    box/.style={draw=boxstroke, fill=white, rounded corners=2pt, line width=0.75pt,
-                align=center, inner sep=5pt, minimum width=3.0cm},
-    sub/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, line width=0.7pt,
-                align=center, inner sep=4.5pt, minimum width=3.5cm},
-    store/.style={draw=boxstroke, fill=accentfill, rounded corners=2pt, line width=0.75pt,
-                  align=center, inner sep=4.5pt, minimum width=2.8cm},
-    arr/.style={-{Stealth[length=2mm]}, draw=boxstroke, line width=0.75pt},
-    darr/.style={{Stealth[length=1.9mm]}-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
-    lbl/.style={font=\sffamily\scriptsize, fill=white, inner sep=1.2pt}
-  ]
-    % Clients (left)
-    \node[box] (cli) {\textbf{C11 CLI Client}\\Main + File TCP/TLS\\ASCII Gantt, Reconnect};
-    \node[box, below=1.4cm of cli] (web) {\textbf{React Web Client}\\Jira Sprints, Chat, DM\\File Socket, WebRTC};
-    \node[box, fill=boxfill, right=1.1cm of web, minimum width=2.6cm] (br) {\textbf{WS/HTTP Bridge}\\\code{call\_bridge.py}\\WS/WSS $\leftrightarrow$ TCP/TLS};
-
-    % Server core (center)
-    \node[sub, right=1.85cm of br, yshift=2.25cm] (io) {\textbf{I/O Thread} (\code{net.c})\\\code{select()} + \code{SSL\_pending()}\\Per-conn \code{FrameBuf}};
-    \node[sub, below=0.5cm of io] (pool) {\textbf{Bounded Job Queue}\\(\code{pool.c}, cap 256, \code{BUSY})\\8 Worker Threads (1 job/conn)};
-    \node[sub, below=0.5cm of pool] (disp) {\textbf{Dispatch \& Handlers}\\\code{dispatch.c} $\rightarrow$ \code{h\_*.c}\\39 \code{REQ}, 20 \code{EVENT}, ACL};
-    \node[sub, below=0.5cm of disp] (sess) {\textbf{Session Push \& State}\\Refcounted \code{Conn*}, \code{send\_mutex}\\File slots \& active calls};
-
-    \begin{pgfonlayer}{background}
-      \node[draw=boxstroke, dashed, rounded corners=3pt, line width=0.8pt,
-            fit=(io)(pool)(disp)(sess), inner sep=9pt,
-            label={[font=\sffamily\bfseries\footnotesize]above:Server Process (C11, port 3000 TCP/TLS)}] (srv) {};
-    \end{pgfonlayer}
-
-    % Storage & External (right)
-    \node[store, right=1.2cm of disp, yshift=0.55cm] (db) {\textbf{SQLite~3 (\code{teamflow.db})}\\\code{db\_lock}, \code{BEGIN IMMEDIATE}\\11 tables, 8 indexes};
-    \node[store, below=0.45cm of db] (fs) {\textbf{File Storage \& Log}\\\code{storage/*.bin} (SHA-256)\\\code{server.log} (redacted)};
-    \node[store, below=0.45cm of fs, dashed] (sfu) {\textbf{Optional Janus SFU}\\HTTP VideoRoom (\code{-S})\\DTLS-SRTP media};
-
-    % Connections
-    \draw[darr] (cli.east) -- node[lbl, above]{4B+JSON TCP/TLS} (io.west);
-    \draw[darr] (web.east) -- node[lbl, above]{HTTP/WS} (br.west);
-    \draw[darr] (br.east) -- ++(0.8cm,0) |- node[lbl, pos=0.25, align=center]{1 TCP/TLS\\per WS} ([yshift=-0.25cm]io.west);
-    \draw[arr] (io) -- (pool);
-    \draw[arr] (pool) -- (disp);
-    \draw[darr] (disp) -- (sess);
-    \draw[darr] (disp.east) -- (db.west);
-    \draw[arr] (disp.east) -- (fs.west);
-    \draw[darr, dashed] (sess.east) -- node[lbl, below, pos=0.55]{HTTP} (sfu.west);
-    \draw[darr, dotted] (web.south) |- node[lbl, pos=0.68, below]{WebRTC DTLS-SRTP (P2P Mesh or SFU)} (sfu.south);
-  \end{tikzpicture}}
-  \caption{System architecture of TeamFlow. One \code{select()} I/O thread feeds a bounded
-  worker pool; transactions commit before responses and push events are transmitted.}
-  \label{fig:arch}
-\end{figure}
-
-\subsection{Data Storage Design}
-All persistent state is stored in a single SQLite~3 database initialized from \code{schema.sql}
-with \code{PRAGMA foreign\_keys = ON}. Figure~\ref{fig:erd} shows the \textbf{11 relational
-tables}. Foreign keys and \code{CHECK} constraints enforce critical invariants inside the
-database itself, acting as a second line of defense beneath the C handlers:
-\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Composite assignee membership:} \code{tasks} declares
-        \code{FOREIGN KEY (assignee\_id, project\_id) REFERENCES memberships(user\_id, project\_id)},
-        making it impossible to assign a task to a non-member (while still allowing
-        \code{assignee\_id IS NULL}).
-  \item \textbf{Date, status, size, and DM checks:} SQL \code{CHECK} constraints reject
-        \code{start\_date > due\_date}, unknown task/invitation/sprint/call statuses,
-        \code{size\_bytes > 10485760}, and self-addressed direct messages
-        (\code{sender\_id != recipient\_id}).
-  \item \textbf{Metadata vs.\ binary bytes:} \code{files} stores display metadata, SHA-256 hex
-        digest, and a unique server-generated \code{storage\_path}, while raw bytes live under
-        \code{storage/}. Eight secondary indexes accelerate project task lists, chat/DM
-        \code{after\_message\_id} cursors, comments, files, sprints, and pending invitations.
-\end{itemize}
+Figure~\ref{fig:startup} traces the server startup chain in \code{server/main.c}. First,
+\code{getopt()} parses runtime flags (\code{-p 3000}, \code{-w 8} workers, \code{-q 256} queue
+capacity, \code{-D} database path, \code{-f} storage directory, \code{-C/-K} TLS certificate
+and key, and \code{-S} optional Janus SFU URL). Next, the process sets line-buffered
+\code{stdout} and installs \code{signal(SIGPIPE, SIG\_IGN)} so an abruptly disconnected peer
+returns \code{EPIPE} instead of terminating the server. Finally, each foundation layer starts
+in order before entering the network loop \code{net\_run()}.
 
 \begin{figure}[htbp]
   \centering
   \resizebox{\textwidth}{!}{\begin{tikzpicture}[
     font=\sffamily\scriptsize,
-    ent/.style={draw=boxstroke, fill=white, inner sep=0pt, line width=0.65pt},
-    rel/.style={draw=boxstroke, line width=0.65pt}
+    st/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, line width=0.7pt,
+               align=center, inner sep=4.5pt, minimum width=1.95cm, minimum height=0.95cm},
+    arr/.style={-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.75pt}
   ]
-    \newcommand{\erdbox}[2]{%
-      \begin{tabular}{@{}l@{}}
-        \multicolumn{1}{@{}l@{}}{\rule{0pt}{2.3ex}\textbf{\hspace{3pt}#1\hspace{3pt}}\rule[-0.8ex]{0pt}{0pt}} \\
-        \hline
-        \rule{0pt}{2.3ex}#2
-      \end{tabular}%
-    }
-    % Row 1: Users, Memberships, Projects, Sprints
-    \node[ent] (users) at (0, 3.6) {\erdbox{users}{%
-      \hspace{3pt}\underline{id}\hspace{3pt} \\
-      \hspace{3pt}username (UNIQUE)\hspace{3pt} \\
-      \hspace{3pt}password\_hash, created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
+    \node[st] (cli)  {\textbf{1. Parse CLI}\\\code{-p -w -q -D}\\\code{-f -C/-K -S}};
+    \node[st, right=0.38cm of cli]  (sig)  {\textbf{2. Safety}\\\code{SIGPIPE} ign.\\TLS ctx (opt.)};
+    \node[st, right=0.38cm of sig]  (log)  {\textbf{3. Log File}\\\code{log\_open()}\\UTC + redact};
+    \node[st, right=0.38cm of log]  (db)   {\textbf{4. SQLite~3}\\\code{db\_open()}\\run \code{schema.sql}};
+    \node[st, right=0.38cm of db]   (fs)   {\textbf{5. Storage}\\\code{file\_init()}\\\code{sfu\_init()}};
+    \node[st, right=0.38cm of fs]   (pool) {\textbf{6. Workers}\\\code{pool\_start()}\\8 thr, Q=256};
+    \node[st, fill=accentfill, right=0.38cm of pool] (net)  {\textbf{7. Net Loop}\\\code{net\_run()}\\listen :3000};
 
-    \node[ent] (mem) at (4.4, 3.6) {\erdbox{memberships}{%
-      \hspace{3pt}\underline{\textit{user\_id}}, \underline{\textit{project\_id}}\hspace{3pt} \\
-      \hspace{3pt}member\_role\hspace{3pt} \\
-      \hspace{3pt}(OWNER / MEMBER)\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (proj) at (8.8, 3.6) {\erdbox{projects}{%
-      \hspace{3pt}\underline{id}, \textit{owner\_id}\hspace{3pt} \\
-      \hspace{3pt}name, created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (spr) at (13.3, 3.6) {\erdbox{sprints}{%
-      \hspace{3pt}\underline{id}, \textit{project\_id}\hspace{3pt} \\
-      \hspace{3pt}sprint\_num, name, status\hspace{3pt} \\
-      \hspace{3pt}created\_at, completed\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    % Row 2: Direct Messages, Invitations, Tasks, Call Sessions
-    \node[ent] (dm) at (0, 0.7) {\erdbox{direct\_messages}{%
-      \hspace{3pt}\underline{id}, \textit{sender\_id}, \textit{recipient\_id}\hspace{3pt} \\
-      \hspace{3pt}text, created\_at\hspace{3pt} \\
-      \hspace{3pt}(sender != recipient)\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (inv) at (4.4, 0.7) {\erdbox{invitations}{%
-      \hspace{3pt}\underline{id}, \textit{project\_id}\hspace{3pt} \\
-      \hspace{3pt}\textit{inviter\_id}, \textit{invitee\_id}\hspace{3pt} \\
-      \hspace{3pt}status, created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (tasks) at (8.8, 0.7) {\erdbox{tasks}{%
-      \hspace{3pt}\underline{id}, \textit{project\_id}, \textit{assignee\_id}\hspace{3pt} \\
-      \hspace{3pt}title, description, status\hspace{3pt} \\
-      \hspace{3pt}start\_date, due\_date\hspace{3pt} \\
-      \hspace{3pt}version, sprint\_num\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (calls) at (13.3, 0.7) {\erdbox{call\_sessions}{%
-      \hspace{3pt}\underline{id}, \textit{project\_id}, \textit{created\_by}\hspace{3pt} \\
-      \hspace{3pt}sfu\_room\_id, status\hspace{3pt} \\
-      \hspace{3pt}created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    % Row 3: Chat Messages, Comments, Files
-    \node[ent] (chat) at (4.4, -2.2) {\erdbox{chat\_messages}{%
-      \hspace{3pt}\underline{id}, \textit{project\_id}, \textit{sender\_id}\hspace{3pt} \\
-      \hspace{3pt}text, created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (comm) at (8.8, -2.2) {\erdbox{comments}{%
-      \hspace{3pt}\underline{id}, \textit{task\_id}, \textit{author\_id}\hspace{3pt} \\
-      \hspace{3pt}text, created\_at\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    \node[ent] (files) at (13.3, -2.2) {\erdbox{files}{%
-      \hspace{3pt}\underline{id}, \textit{task\_id}, \textit{uploader\_id}\hspace{3pt} \\
-      \hspace{3pt}name, size\_bytes, sha256\hspace{3pt} \\
-      \hspace{3pt}storage\_path (UNIQUE)\hspace{3pt}\rule[-0.8ex]{0pt}{0pt}}};
-
-    % Relationships
-    \draw[rel] (users.east) -- node[above, pos=0.15]{1} node[above, pos=0.85]{N} (mem.west);
-    \draw[rel] (mem.east) -- node[above, pos=0.15]{N} node[above, pos=0.85]{1} (proj.west);
-    \draw[rel] (proj.east) -- node[above, pos=0.15]{1} node[above, pos=0.85]{N} (spr.west);
-    \draw[rel] (users.south) -- node[left, pos=0.18]{1} node[left, pos=0.82]{N} (dm.north);
-    \draw[rel] (proj.south west) -- node[above, sloped, pos=0.5]{1 : N} (inv.north east);
-    \draw[rel] (proj.south) -- node[right, pos=0.18]{1} node[right, pos=0.82]{N} (tasks.north);
-    \draw[rel] (proj.south east) -- node[above, sloped, pos=0.5]{1 : N} (calls.north west);
-    \draw[rel] (tasks.south) -- node[right, pos=0.18]{1} node[right, pos=0.82]{N} (comm.north);
-    \draw[rel] (tasks.south east) -- node[above, sloped, pos=0.5]{1 : N} (files.north west);
-    \draw[rel] (proj.south west) .. controls (6.4,2.1) and (6.8,-0.7) .. node[left, pos=0.72]{1 : N} (chat.north east);
+    \draw[arr] (cli) -- (sig);
+    \draw[arr] (sig) -- (log);
+    \draw[arr] (log) -- (db);
+    \draw[arr] (db)  -- (fs);
+    \draw[arr] (fs)  -- (pool);
+    \draw[arr] (pool) -- (net);
   \end{tikzpicture}}
-  \caption{Entity relationship diagram of all 11 SQLite tables in \code{schema.sql}. Primary
-  keys are underlined; foreign keys are italicized. Additional user FKs (\code{owner\_id},
-  \code{sender\_id}, \code{author\_id}, \code{uploader\_id}, \code{created\_by}) reference
-  \code{users(id)}.}
-  \label{fig:erd}
+  \caption{Deterministic initialization sequence in \code{server/main.c}. Any failure aborts
+  cleanly before opening the listening socket.}
+  \label{fig:startup}
 \end{figure}
 
-\subsection{Design Decisions}
-\begin{itemize}[leftmargin=1.6em]
-  \item \textbf{TCP + TLS~1.2+ instead of UDP.} Project state, chat history, file chunks, and
-        signaling require reliable, ordered delivery. Wrapping TCP in OpenSSL TLS~1.2+ protects
-        credentials and content without adding application-level retransmission.
-  \item \textbf{\code{select()} I/O thread + bounded worker pool instead of thread-per-client.}
-        A fixed pool (default 8 workers, queue 256) caps memory and CPU overhead, keeps one
-        request in flight per connection (preserving per-client ordering), and returns an
-        explicit \code{BUSY} error under overload instead of failing \code{pthread\_create()}.
-  \item \textbf{4-byte big-endian length prefix + UTF-8 JSON instead of delimiter framing.}
-        Checking the 4-byte length header lets the server reject 0-byte or oversized frames
-        ($>256$~KiB) \emph{before} reading or allocating the body, while JSON remains directly
-        readable in live wire traces.
-  \item \textbf{SQLite~3 instead of flat JSON files.} SQLite gives atomic multi-table
-        transactions (\code{CREATE\_PROJECT} inserts into \code{projects}, \code{memberships},
-        and \code{sprints} together; \code{COMPLETE\_SPRINT} updates sprints and tasks together),
-        foreign keys, and indexed range queries for \code{after\_message\_id}.
-  \item \textbf{Separate file socket on the same port instead of main-socket multiplexing.}
-        Uploading a 10~MiB file (320 chunks) on a dedicated TCP/TLS socket keeps main-socket
-        chat, task updates, and call signaling sub-second while needing only one firewall port.
-  \item \textbf{WebRTC browser bridge (+ optional Janus SFU) instead of from-scratch UDP or
-        native GStreamer.} Modern browsers provide production-grade camera/mic capture,
-        DTLS-SRTP encryption, ICE/STUN traversal, and VP8/Opus codecs cross-platform, while
-        TeamFlow's C server retains 100\% control over call membership and SDP/ICE signaling.
-  \item \textbf{Direct commits + \code{expected\_version} + \code{after\_message\_id} instead
-        of a 24-hour \code{operations} dedup table.} Removing the server-side \code{operation\_id}
-        cache simplified the protocol (11 tables, 22 error codes) and eliminated extra JSON
-        hashing on every write while preserving conflict safety on tasks and duplicate-free
-        chat/DM display on reconnect.
+\subsection{Dual-Channel Wire Logging (\texttt{server/log.c}, \texttt{common/frame.c})}
+TeamFlow separates live protocol observability from durable audit logging:
+\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
+  \item \textbf{Console (\code{stdout}):} Both client and server print every frame
+        \emph{unaltered} (\code{[SEND fd=N len=M] <raw JSON>} and \code{[RECV ...]}), letting
+        graders verify byte-for-byte wire fidelity across both terminals.
+  \item \textbf{Audit file (\code{server.log}):} Appends UTC millisecond timestamps
+        (\code{YYYY-MM-DDTHH:MM:SS.mmmZ}) and automatically redacts \code{"password":"***"}
+        while keeping the true wire \code{len=}. Every write acquires \code{log\_mutex} and
+        calls \code{fflush()} immediately so concurrent workers never interleave or drop lines.
 \end{itemize}
 
-% =============================================================================
-\section{Application Protocol Design}
-% =============================================================================
+\subsection{SQLite Database, Separate Storage, and Four-Tier Access Control}
+Following production storage practice, TeamFlow splits structured metadata from bulk binaries:
+\code{teamflow.db} holds lightweight rows accessed through a single SQLite connection guarded
+by \code{db\_mutex} and parameterized prepared statements (\code{?}) to prevent SQL injection,
+while uploaded binary payloads ($\le 10$~MiB) live on disk under \code{storage/} so the
+database stays fast and compact. All write handlers in \code{server/h\_*.c} execute inside one
+\code{BEGIN IMMEDIATE} transaction.
 
-\subsection{Protocol Overview}
-Table~\ref{tab:proto-q} answers the six application-protocol design questions posed in the
-IT4062 lecture notes~\cite{it4062notes}. Unlike a pure request--response protocol, TeamFlow
-combines correlated request--response (\code{REQ}/\code{RES}) with asynchronous server-push
-notifications (\code{EVENT}) so collaborators see task, chat, file, and call updates in real
-time without polling.
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{5.0cm}Y@{}}
-    \toprule
-    \textbf{Design question~\cite{it4062notes}} & \textbf{TeamFlow protocol choice} \\
-    \midrule
-    Text or binary messages? & Hybrid: 4-byte binary big-endian length prefix + UTF-8 JSON body. \\
-    Is the server passive or active? & Active: replies to every \code{REQ} with \code{RES} and pushes asynchronous \code{EVENT} frames to authorized sessions. \\
-    One or several requests at a time? & Strictly FIFO (1 in flight) per connection; parallel across connections and on separate file sockets. \\
-    Does it use sessions? & Stateful per TCP/TLS socket: \code{GUEST} $\leftrightarrow$ \code{AUTHENTICATED}, or bound file role (\code{CONN\_UPLOAD}/\code{CONN\_DOWNLOAD}). \\
-    How are users authenticated? & Username + password verified against PBKDF2-SHA256 (100k rounds); file sockets use 128-bit single-use expiring tokens. \\
-    Is the protocol secured? & Optional TLS~1.2+ on both main and file sockets (\code{-C}/\code{-K}); server checks membership/ownership inside every DB transaction. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Protocol design questions from the IT4062 lecture notes and TeamFlow's choices.}
-  \label{tab:proto-q}
-\end{table}
-
-\subsection{Message Format}
-Every frame carries a top-level JSON object~\cite{rfc8259} with a \code{kind} discriminator:
-\code{REQ} (client request), \code{RES} (server reply echoing \code{id}), or \code{EVENT}
-(asynchronous server push with no \code{id}). Table~\ref{tab:envelope} summarizes the envelope
-fields. As a running example from our live verification run, Alice creates Task~\#1, Bob sets
-it to \code{IN\_PROGRESS} (triggering a live \code{TASK\_UPDATED} push to Alice), and Alice
-submits a stale update with \code{expected\_version: 1}, receiving \code{VERSION\_CONFLICT}:
-
-\begin{lstlisting}[style=wire]
-REQ (Bob):   {"kind":"REQ","id":4,"type":"SET_TASK_STATUS","data":{"task_id":1,"status":"IN_PROGRESS","expected_version":1}}
-RES (Bob):   {"kind":"RES","id":4,"status":"OK","data":{"task_id":1,"status":"IN_PROGRESS","version":2}}
-EVENT (Ali): {"kind":"EVENT","type":"TASK_UPDATED","data":{"project_id":1,"task_id":1,"status":"IN_PROGRESS","version":2}}
-ERR (Ali):   {"kind":"RES","id":6,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}
-\end{lstlisting}
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{1.8cm}L{2.5cm}L{1.9cm}Y@{}}
-    \toprule
-    \textbf{Field} & \textbf{Envelope} & \textbf{Type} & \textbf{Meaning and constraints} \\
-    \midrule
-    \code{kind}   & All & String & \code{"REQ"}, \code{"RES"}, or \code{"EVENT"}. \\
-    \code{id}     & \code{REQ}, \code{RES} & Integer & Client-chosen safe integer in $[1, 2^{53}-1]$; echoed in \code{RES}. \\
-    \code{type}   & \code{REQ}, \code{EVENT} & String & One of 39 \code{REQ} types or 20 \code{EVENT} types, case-sensitive. \\
-    \code{status} & \code{RES} & String & \code{"OK"} (paired with \code{data}) or \code{"ERROR"} (paired with \code{error}). \\
-    \code{data}   & \code{REQ}, \code{RES OK}, \code{EVENT} & Object & Action-specific JSON object (may be \code{\{\}}, never missing). \\
-    \code{error}  & \code{RES ERROR} & Object & \code{\{"code":"<ERR\_CODE>","message":"<human text>"\}}. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Fields of the \code{REQ}, \code{RES}, and \code{EVENT} JSON envelopes.}
-  \label{tab:envelope}
-\end{table}
-
-\subsection{Message Framing over TCP}
-Each message is transmitted as a 4-byte unsigned big-endian length $N$ followed by exactly $N$
-bytes of strict UTF-8 JSON~\cite{rfc3629} with no trailing delimiter (Figure~\ref{fig:framing}).
+Figure~\ref{fig:db-acl} organizes the \textbf{11 tables} in \code{schema.sql} into three
+conceptual layers alongside the \textbf{4 access tiers} enforced on every request:
+\begin{enumerate}[leftmargin=1.8em,itemsep=1pt]
+  \item \textbf{Accounts \& Projects:} \code{users} (PBKDF2-HMAC-SHA256 hashes~\cite{rfc8018}),
+        \code{projects}, \code{memberships} (central authorization anchor), and
+        \code{invitations}. Access progresses across four tiers: \code{GUEST} (register/login
+        only) $\rightarrow$ \code{Authenticated / Non-member} (own projects, invitations, and
+        private 1-to-1 DMs) $\rightarrow$ \code{MEMBER} (project reads, tasks, sprints, chat,
+        comments, files, calls) $\rightarrow$ \code{OWNER} (exclusively authorized for
+        \code{INVITE\_MEMBER} and \code{END\_CALL}).
+  \item \textbf{Work Management:} \code{sprints} and \code{tasks} (storing \code{sprint\_num},
+        5 workflow stages, and \code{version}). The \code{version} column implements
+        \emph{Optimistic Locking} (\code{expected\_version}), rejecting stale user edits that
+        sat on screen for minutes---distinct from \code{db\_mutex}, which only serializes
+        millisecond-long database writes.
+  \item \textbf{Real-Time Collaboration:} \code{chat\_messages}, \code{direct\_messages}
+        (system-wide 1-to-1, strictly isolated from third parties, \code{sender\_id != recipient\_id}),
+        \code{comments}, \code{files} (metadata, \code{sha256}, and server-generated
+        \code{storage\_path} neutralizing \code{../} traversal), and \code{call\_sessions}
+        (\code{ACTIVE}/\code{ENDED}).
+\end{enumerate}
 
 \begin{figure}[htbp]
   \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    grp/.style={draw=boxstroke, fill=boxfill, rounded corners=3pt, line width=0.75pt,
+                align=left, inner sep=6.5pt, minimum height=2.55cm},
+    acl/.style={draw=boxstroke, fill=accentfill, rounded corners=2pt, line width=0.65pt,
+                align=center, inner sep=5pt, minimum width=3.35cm},
+    arr/.style={-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.75pt}
+  ]
+    % 3 Database layers (relative positioning guarantees zero overlap)
+    \node[grp] (l1) {%
+      \textbf{Layer 1: Accounts \& Projects}\\[3pt]
+      \textbullet~\code{users} (\textbf{id}, username, PBKDF2)\\
+      \textbullet~\code{projects} (\textbf{id}, \textit{owner\_id}, name)\\
+      \textbullet~\code{memberships} (\textbf{\textit{uid, pid}}, role)\\
+      \textbullet~\code{invitations} (PENDING / ACC / DEC)};
+
+    \node[grp, right=0.8cm of l1] (l2) {%
+      \textbf{Layer 2: Sprints \& Tasks}\\[3pt]
+      \textbullet~\code{sprints} (\textbf{id}, \textit{pid}, sprint\_num)\\
+      \textbullet~\code{tasks} (\textbf{id}, \textit{pid}, \textit{assignee\_id},\\
+      \quad 5 statuses, dates, \textbf{version},\\
+      \quad sprint\_num) + FK \code{memberships}};
+
+    \node[grp, right=0.8cm of l2] (l3) {%
+      \textbf{Layer 3: Collaboration}\\[3pt]
+      \textbullet~\code{chat\_messages}, \code{comments}\\
+      \textbullet~\code{direct\_messages} (1--1 private)\\
+      \textbullet~\code{files} (sha256 $\rightarrow$ \code{storage/*.bin})\\
+      \textbullet~\code{call\_sessions} (ACTIVE / ENDED)};
+
+    \draw[arr] (l1.east) -- (l2.west);
+    \draw[arr] (l2.east) -- (l3.west);
+
+    % 4-tier ACL bar centered below the 3 layers
+    \path ($(l1.south west)!0.5!(l3.south east)$) ++(0,-1.15cm) coordinate (aclmid);
+    \node[acl, fill=boxfill, anchor=east]    (a2) at ($(aclmid)+(-0.35cm,0)$) {\textbf{2. AUTHENTICATED}\\Projects, Invites, 1--1 DM};
+    \node[acl, fill=white, left=0.7cm of a2] (a1) {\textbf{1. GUEST}\\REGISTER, LOGIN, PING};
+    \node[acl, fill=accentfill, anchor=west] (a3) at ($(aclmid)+(0.35cm,0)$)  {\textbf{3. MEMBER}\\Tasks, Chat, Files, Calls};
+    \node[acl, fill=softamber, right=0.7cm of a3] (a4) {\textbf{4. OWNER}\\INVITE\_MEMBER, END\_CALL};
+
+    \draw[arr] (a1.east) -- (a2.west);
+    \draw[arr] (a2.east) -- (a3.west);
+    \draw[arr] (a3.east) -- (a4.west);
+  \end{tikzpicture}}
+  \caption{Three-layer SQLite schema (11 tables, 8 indexes, external \code{storage/}) and
+  the four-tier authorization hierarchy anchored on \code{memberships}.}
+  \label{fig:db-acl}
+\end{figure}
+
+% =============================================================================
+\section{Application Protocol, Framing, Envelopes, and TLS~1.2+}
+% =============================================================================
+\bigpicture{To communicate accurately and securely over raw TCP, TeamFlow stacks three clear
+conventions: length-prefixed binary framing to separate messages, three JSON envelopes with a
+two-tier error policy, and an optional non-blocking TLS~1.2+ encryption layer.}
+
+\subsection{Length-Prefixed Framing over TCP (\texttt{common/frame.c})}
+Because TCP delivers a continuous byte stream~\cite{rfc9293}---splitting a single \code{send()}
+across multiple reads or coalescing adjacent messages---every TeamFlow message uses the binary
+frame format \code{[4-byte big-endian uint32 N][N bytes strict UTF-8 JSON]}
+(Figure~\ref{fig:framing}):
+\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
+  \item \textbf{Two-tier size ceiling:} Normal frames are capped at \textbf{64~KiB}; a
+        \textbf{256~KiB} hard ceiling is reserved solely for \code{RTC\_DESCRIPTION} (WebRTC
+        SDP).
+  \item \textbf{Incremental receive \& safe send:} Incoming bytes append to a dynamic
+        \code{FrameBuf}. As soon as 4 header bytes arrive, \code{frame\_next()} validates
+        $0 < N \le 256$~KiB (rejecting bad lengths \emph{before} reading the body) and shifts
+        surplus bytes of the next frame to the front via \code{memmove()}. Outbound frames use
+        \code{send\_all()} and print raw \code{[SEND]}/\code{[RECV]} lines under
+        \code{flockfile()}.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{0.95\textwidth}{!}{\begin{tikzpicture}[
     font=\sffamily\footnotesize,
-    hdr/.style={draw=boxstroke, fill=accentfill, minimum width=1.65cm, minimum height=0.62cm, align=center},
-    body/.style={draw=boxstroke, fill=white, minimum width=3.55cm, minimum height=0.62cm, align=center},
-    seg/.style={draw=boxstroke, fill=boxfill, minimum height=0.58cm, align=center},
+    hdr/.style={draw=boxstroke, fill=accentfill, minimum width=1.65cm, minimum height=0.6cm, align=center},
+    body/.style={draw=boxstroke, fill=white, minimum width=3.55cm, minimum height=0.6cm, align=center},
+    seg/.style={draw=boxstroke, fill=boxfill, minimum height=0.56cm, align=center},
     arr/.style={-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.65pt}
   ]
-    \node[anchor=east] at (-0.25, 2.0) {Sent by client};
-    \node[hdr]  (h1) at (0.825, 2.0) {\code{len}$_1$ (4B)};
-    \node[body] (b1) at (3.425, 2.0) {JSON payload 1 ($N_1$ B)};
-    \node[hdr]  (h2) at (6.025, 2.0) {\code{len}$_2$ (4B)};
-    \node[body] (b2) at (8.625, 2.0) {JSON payload 2 ($N_2$ B)};
+    \node[anchor=east] at (-0.25, 1.9) {Sent by peer};
+    \node[hdr]  (h1) at (0.825, 1.9) {\code{len}$_1$ (4B)};
+    \node[body] (b1) at (3.425, 1.9) {UTF-8 JSON 1 ($N_1$ B)};
+    \node[hdr]  (h2) at (6.025, 1.9) {\code{len}$_2$ (4B)};
+    \node[body] (b2) at (8.625, 1.9) {UTF-8 JSON 2 ($N_2$ B)};
 
-    \node[anchor=east] at (-0.25, 1.0) {Received by \code{recv()}};
-    \node[seg, minimum width=2.7cm] (s1) at (1.35, 1.0) {chunk 1 (partial)};
-    \node[seg, minimum width=4.4cm] (s2) at (5.10, 1.0) {chunk 2 (tail 1 + head 2)};
-    \node[seg, minimum width=2.9cm] (s3) at (8.95, 1.0) {chunk 3 (tail 2)};
+    \node[anchor=east] at (-0.25, 0.95) {Read by \code{recv()}};
+    \node[seg, minimum width=2.7cm] (s1) at (1.35, 0.95) {chunk 1 (partial)};
+    \node[seg, minimum width=4.4cm] (s2) at (5.10, 0.95) {chunk 2 (tail 1 + head 2)};
+    \node[seg, minimum width=2.9cm] (s3) at (8.95, 0.95) {chunk 3 (tail 2)};
 
-    \node[anchor=east] at (-0.25, 0.0) {After \code{frame\_next()}};
-    \node[body, fill=boxfill, minimum width=4.8cm] (f1) at (2.45, 0.0) {complete frame 1 ($N_1$ bytes)};
-    \node[body, fill=boxfill, minimum width=4.8cm] (f2) at (7.95, 0.0) {complete frame 2 ($N_2$ bytes)};
+    \node[anchor=east] at (-0.25, 0.0) {\code{frame\_next()}};
+    \node[body, fill=boxfill, minimum width=4.8cm] (f1) at (2.45, 0.0) {frame 1 ($N_1$ B) $\rightarrow$ \code{memmove()}};
+    \node[body, fill=boxfill, minimum width=4.8cm] (f2) at (7.95, 0.0) {frame 2 ($N_2$ B) complete};
 
     \draw[arr] (s1.south) -- (f1.north west);
     \draw[arr] (s2.south west) -- (f1.north);
     \draw[arr] (s2.south east) -- (f2.north west);
     \draw[arr] (s3.south) -- (f2.north);
   \end{tikzpicture}}
-  \caption{Length-prefixed TCP stream framing (\code{common/frame.c}). Receivers buffer partial
-  reads (down to 1~byte) and retain surplus bytes for subsequent frames.}
+  \caption{Length-prefixed TCP stream framing (\code{common/frame.c}). Split and coalesced
+  segments are reconstructed cleanly without losing trailing bytes.}
   \label{fig:framing}
 \end{figure}
 
+\subsection{Three Envelopes (\texttt{REQ}/\texttt{RES}/\texttt{EVENT}) and Two-Tier Error Policy}
+Every JSON object~\cite{rfc8259,rfc3629} belongs to one of three envelopes
+(\code{common/protocol.h}; exhaustive per-field catalog in
+\code{docs/spec/TeamFlow-Protocol-Spec.pdf}):
 \begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Two-tier size limits.} Normal frames are capped at \textbf{64~KiB}
-        (\code{TF\_FRAME\_NORMAL\_MAX}); only \code{RTC\_DESCRIPTION} (WebRTC SDP) may grow up
-        to \textbf{256~KiB} (\code{TF\_FRAME\_HARD\_MAX}). A length header with $N = 0$ or
-        $N > 256$~KiB is rejected immediately before reading the body, emitting a best-effort
-        \code{EVENT PROTOCOL\_ERROR} and closing the socket.
-  \item \textbf{Partial I/O and TLS records.} Outbound writes loop inside \code{send\_all()} /
-        \code{tls\_write\_all()} under \code{conn->send\_mutex} so frames never interleave. On
-        TLS sockets, OpenSSL may decrypt multiple protocol frames from a single TLS record;
-        both server and client call \code{SSL\_pending()} before blocking in
-        \code{select()}/\code{poll()} so buffered plaintext never stalls.
-  \item \textbf{Unaltered wire printing.} Both peers call \code{frame\_print()} in
-        \code{common/frame.c} to print \code{[SEND fd=N len=M] <raw JSON>} immediately before
-        sending and \code{[RECV fd=N len=M] <raw JSON>} upon decoding, unaltered.
+  \item \textbf{\code{REQ} (Client $\rightarrow$ Server):} Carries correlation integer
+        \code{id} ($1..2^{53}-1$), \code{type} (one of \textbf{39 actions} covering auth,
+        projects/invites, tasks/sprints, chat/comments/DM, file transfer, and calls), and
+        action-specific \code{data}.
+  \item \textbf{\code{RES} (Server $\rightarrow$ Requester):} Echoes the exact \code{id} with
+        \code{status: "OK"} + \code{data}, or \code{status: "ERROR"} + \code{error\{code,message\}}
+        (one of \textbf{22 error codes}).
+  \item \textbf{\code{EVENT} (Server Push $\rightarrow$ Authorized Peers):} Has no \code{id};
+        covers \textbf{20 real-time event types} (task/sprint updates, invitations, chat,
+        comments, private DMs, file notifications/chunks, call lifecycle, and SDP/ICE relay).
 \end{itemize}
 
-\subsection{Protocol Message Specification}
-Table~\ref{tab:req-spec} specifies all \textbf{39 client requests} (\code{REQ}), and
-Table~\ref{tab:ev-spec} summarizes all \textbf{20 server push events} (\code{EVENT}). Role
-abbreviations are: \code{Any} (public), \code{G} (guest only), \code{A} (authenticated user),
-\code{M} (project member), \code{O} (project owner), \code{FB} (fresh unbound file socket),
-\code{FU} (bound upload socket), and \code{FD} (bound download socket). String length bounds
-count Unicode code points via \code{utf8\_chars()}: \code{project.name} 1--100,
-\code{task.title} 1--120, \code{task.description} 0--1{,}000, chat/comment/DM \code{text}
-1--2{,}000, and \code{file\_name} 1--255. Exhaustive per-field JSON schemas and examples for
-every message are published in the companion reference \code{docs/spec/TeamFlow-Protocol-Spec.pdf}.
-
-\begin{longtable}{@{}L{3.85cm}L{1.05cm}L{5.1cm}L{4.5cm}@{}}
-  \caption{Complete specification of all 39 protocol requests (\code{common/protocol.h},
-  \code{server/dispatch.c}). Optional request fields appear in brackets.}
-  \label{tab:req-spec} \\
-  \toprule
-  \textbf{Action (\code{REQ.type})} & \textbf{Role} & \textbf{Request \code{data}} & \textbf{Response \code{OK data}} \\
-  \midrule
-  \endfirsthead
-  \toprule
-  \textbf{Action (\code{REQ.type})} & \textbf{Role} & \textbf{Request \code{data}} & \textbf{Response \code{OK data}} \\
-  \midrule
-  \endhead
-  \bottomrule
-  \endfoot
-
-  \multicolumn{4}{@{}l}{\textbf{Liveness \& Authentication (\code{h\_auth.c})}} \\*
-  \code{PING}     & Any & none & \code{server\_time} \\
-  \code{REGISTER} & G   & \code{username}, \code{password} & \code{user\_id} \\
-  \code{LOGIN}    & G   & \code{username}, \code{password} & \code{user\_id}, \code{username} \\
-  \code{LOGOUT}   & A   & none & none (revokes grants, leaves call) \\
-  \midrule
-  \multicolumn{4}{@{}l}{\textbf{Projects \& Invitations (\code{h\_project.c})}} \\*
-  \code{LIST\_PROJECTS}       & A & none & \code{projects[]} \\
-  \code{GET\_PROJECT}         & M & \code{project\_id} & \code{project} \\
-  \code{GET\_PROJECT\_MEMBERS}& M & \code{project\_id} & \code{project\_id}, \code{members[]} \\
-  \code{CREATE\_PROJECT}      & A & \code{name} & \code{project\_id} (+ Sprint~1) \\
-  \code{INVITE\_MEMBER}       & O & \code{project\_id}, \code{user\_id} | \code{username} & \code{invitation\_id}, \code{status} \\
-  \code{LIST\_INVITATIONS}    & A & [\code{status}] & \code{invitations[]} \\
-  \code{RESPOND\_INVITE}      & A & \code{invitation\_id}, \code{accept} & \code{project\_id}, \code{status} \\
-  \midrule
-  \multicolumn{4}{@{}l}{\textbf{Tasks, 5-Stage Workflow \& Sprints (\code{h\_task.c})}} \\*
-  \code{CREATE\_TASK}     & M & \code{project\_id}, \code{title}, [\code{description}, \code{assignee\_id}, \code{start\_date}, \code{due\_date}, \code{sprint\_num}] & \code{task\_id}, \code{version} \\
-  \code{UPDATE\_TASK}     & M & \code{task\_id}, \code{expected\_version}, \code{patch} & \code{task} \\
-  \code{SET\_TASK\_STATUS}& M & \code{task\_id}, \code{status}, \code{expected\_version} & \code{task\_id}, \code{status}, \code{version} \\
-  \code{GET\_TASKS}       & M & \code{project\_id} & \code{project\_id}, \code{active\_sprint}, \code{sprints[]}, \code{tasks[]} \\
-  \code{GET\_TASK}        & M & \code{task\_id} & \code{task}, \code{files[]} \\
-  \code{COMPLETE\_SPRINT} & M & \code{project\_id} & \code{completed\_sprint}, \code{active\_sprint}, counts, \code{sprints[]} \\
-  \midrule
-  \multicolumn{4}{@{}l}{\textbf{Group Chat, Task Comments \& Direct Messages (\code{h\_chat.c}, \code{h\_comment.c}, \code{h\_dm.c})}} \\*
-  \code{SEND\_CHAT}        & M & \code{project\_id}, \code{text} & \code{message\_id}, \code{created\_at} \\
-  \code{GET\_CHAT\_HISTORY}& M & \code{project\_id}, [\code{after\_message\_id}] & \code{project\_id}, \code{messages[]} \\
-  \code{ADD\_COMMENT}      & M & \code{task\_id}, \code{text} & \code{comment\_id}, \code{created\_at} \\
-  \code{GET\_COMMENTS}     & M & \code{task\_id} & \code{task\_id}, \code{comments[]} \\
-  \code{SEND\_DM}          & A & \code{recipient\_id}, \code{text} & \code{message\_id}, \code{created\_at} \\
-  \code{GET\_DM\_HISTORY}  & A & \code{peer\_id}, [\code{after\_message\_id}] & \code{peer\_id}, \code{messages[]} \\
-  \midrule
-  \multicolumn{4}{@{}l}{\textbf{Dedicated-Socket File Transfer (\code{h\_file.c})}} \\*
-  \code{UPLOAD\_FILE}         & M    & \code{task\_id}, \code{file\_name}, \code{size} & \code{upload\_id}, \code{transfer\_token}, \code{chunk\_size}, \code{expires\_at} \\
-  \code{GET\_TRANSFER\_STATUS}& A    & \code{upload\_id} & \code{state}, \code{next\_index}, \code{bytes\_received}, [\code{file\_id}, \code{error}] \\
-  \code{BIND\_TRANSFER}       & FB   & \code{upload\_id}, \code{transfer\_token} & \code{upload\_id}, \code{next\_index} \\
-  \code{FILE\_CHUNK}          & FU   & \code{upload\_id}, \code{index}, \code{content\_b64} & \code{upload\_id}, \code{next\_index} \\
-  \code{FINISH\_UPLOAD}       & FU/A & \code{upload\_id} & \code{file\_id}, \code{hash} (SHA-256) \\
-  \code{CANCEL\_UPLOAD}       & FU/A & \code{upload\_id} & \code{upload\_id}, \code{status} \\
-  \code{DOWNLOAD\_FILE}       & M    & \code{file\_id} & \code{download\_id}, \code{token}, \code{name}, \code{size}, \code{hash}, \code{expires\_at} \\
-  \code{BIND\_DOWNLOAD}       & FB   & \code{token}, [\code{download\_id}] & \code{download\_id} \\
-  \code{READ\_FILE}           & FD   & \code{download\_id}, [\code{offset=0}] & \code{download\_id}, \code{size}, \code{hash} (+ chunk events) \\
-  \midrule
-  \multicolumn{4}{@{}l}{\textbf{Video Calls \& WebRTC Signaling (\code{h\_call.c})}} \\*
-  \code{CREATE\_CALL}     & M & \code{project\_id} & \code{call\_id}, \code{sfu\_room\_id}, \code{pc\_id}, \code{ice\_servers}, \code{negotiation\_role} \\
-  \code{JOIN\_CALL}       & M & \code{call\_id} & \code{pc\_id}, \code{ice\_servers}, \code{negotiation\_role}, \code{participants[]} \\
-  \code{LEAVE\_CALL}      & M & \code{call\_id} & \code{call\_id}, \code{status="LEFT"} \\
-  \code{END\_CALL}        & O & \code{call\_id} & \code{call\_id}, \code{status="ENDED"} \\
-  \code{GET\_ACTIVE\_CALL}& M & \code{project\_id} & \code{project\_id}, \code{call} (or \code{null}) \\
-  \code{RTC\_DESCRIPTION} & M & \code{call\_id}, \code{pc\_id}, \code{negotiation\_id}, [\code{target\_pc\_id}], \code{description} & \code{accepted: true} ($\le 256$~KiB frame) \\
-  \code{ICE\_CANDIDATE}   & M & \code{call\_id}, \code{pc\_id}, \code{negotiation\_id}, [\code{target\_pc\_id}], \code{candidate} & \code{accepted: true} (\code{null} = end of ICE) \\
-\end{longtable}
+\textbf{Two-tier error boundary (\code{server/dispatch.c}):} If framing, UTF-8, JSON syntax,
+\code{kind}, or \code{id} is corrupt (or size exceeds limits), the stream cannot be trusted:
+the server sends best-effort \code{EVENT PROTOCOL\_ERROR} and \textbf{closes} the socket. Once
+a valid \code{REQ} and \code{id} are parsed, every semantic or authorization error (such as
+\code{NOT\_LOGGED\_IN}, \code{PERMISSION\_DENIED}, \code{VERSION\_CONFLICT}, \code{BUSY})
+returns \code{RES ERROR} and \textbf{keeps the connection open}. Table~\ref{tab:proto-q}
+summarizes these choices against the six IT4062 protocol design questions~\cite{it4062notes}.
 
 \begin{table}[htbp]
   \centering
   \small
-  \begin{tabularx}{\textwidth}{@{}L{4.0cm}L{3.5cm}Y@{}}
+  \begin{tabularx}{\textwidth}{@{}L{4.8cm}Y@{}}
     \toprule
-    \textbf{Event (\code{EVENT.type})} & \textbf{Recipients} & \textbf{Trigger \& key payload fields} \\
+    \textbf{Protocol design question~\cite{it4062notes}} & \textbf{TeamFlow design choice} \\
     \midrule
-    \code{INVITATION\_CREATED} & Invitee sessions & \code{INVITE\_MEMBER}: \code{invitation\_id}, \code{project\_id}, \code{project\_name}, \code{inviter\_id}. \\
-    \code{MEMBER\_JOINED}      & Project members & \code{RESPOND\_INVITE(true)}: \code{project\_id}, \code{user\_id}. \\
-    \code{TASK\_CREATED}       & Project members & \code{CREATE\_TASK}: \code{project\_id}, full \code{task}. \\
-    \code{TASK\_UPDATED}       & Project members & \code{SET\_TASK\_STATUS} / \code{UPDATE\_TASK}: \code{project\_id}, \code{task\_id}, \code{version}, \code{status} or \code{task}. \\
-    \code{SPRINT\_COMPLETED}   & Project members & \code{COMPLETE\_SPRINT}: \code{completed\_sprint}, \code{active\_sprint}, counts, \code{sprints[]}. \\
-    \code{CHAT\_MESSAGE\_CREATED}, \code{COMMENT\_ADDED} & Project members & \code{SEND\_CHAT} / \code{ADD\_COMMENT}: full \code{message} or \code{comment} object. \\
-    \code{DM\_RECEIVED}        & Sender \& recipient only & \code{SEND\_DM}: full \code{message} (zero third parties ever notified). \\
-    \code{FILE\_ATTACHED}      & Project members & \code{FINISH\_UPLOAD}: \code{project\_id}, \code{task\_id}, \code{file\_id}, \code{name}, \code{size\_bytes}, \code{hash}. \\
-    \code{FILE\_CHUNK}, \code{DOWNLOAD\_COMPLETE}, \code{TRANSFER\_FAILED} & Bound \code{CONN\_DOWNLOAD} only & \code{READ\_FILE} unicast stream: ordered Base64 chunks, completion SHA-256, or mid-stream error. \\
-    \code{CALL\_STARTED}, \code{PARTICIPANT\_JOINED}, \code{PARTICIPANT\_LEFT}, \code{CALL\_ENDED} & Project members / active call peers & Call lifecycle transitions, including automatic \code{PARTICIPANT\_LEFT} on \code{LOGOUT} or disconnect. \\
-    \code{RTC\_DESCRIPTION}, \code{ICE\_CANDIDATE} & \code{target\_pc\_id} or other call peers & Relayed WebRTC SDP ($\le 256$~KiB) or trickle-ICE candidate (\code{from\_user\_id}, \code{pc\_id}). \\
-    \code{CALL\_ERROR}         & Call participants & Reserved constant (\code{TF\_EV\_CALL\_ERROR}) for async SFU faults. \\
-    \code{PROTOCOL\_ERROR}     & Offending socket & Best-effort notice before close on invalid length, UTF-8, JSON, or envelope. \\
+    Text or binary messages? & Hybrid: 4-byte BE length header + UTF-8 JSON body. \\
+    Passive or active server? & Active: replies with \code{RES} and pushes real-time \code{EVENT}s. \\
+    One or several requests at a time? & 1 in flight per socket (FIFO); parallel across sockets. \\
+    Session model? & Stateful per socket (\code{CONN\_MAIN}, \code{CONN\_UPLOAD}, \code{CONN\_DOWNLOAD}). \\
+    Authentication? & PBKDF2-SHA256 login (main); 128-bit 60~s token (file socket). \\
+    Security? & Optional TLS~1.2+ on all sockets + server-side ACL in every DB tx. \\
     \bottomrule
   \end{tabularx}
-  \caption{Complete catalog of all 20 server push \code{EVENT} types (\code{common/protocol.h}).
-  Project broadcasts always skip the requesting connection.}
-  \label{tab:ev-spec}
+  \caption{Core application-protocol design choices (IT4062 design checklist).}
+  \label{tab:proto-q}
 \end{table}
 
-\subsection{Protocol State Machine}
-Every accepted TCP/TLS socket begins as \code{CONN\_MAIN} in the \code{GUEST} state
-(\code{user\_id == 0}). As Figure~\ref{fig:fsm} illustrates, \code{LOGIN} transitions it to
-\code{AUTHENTICATED} (and \code{LOGOUT} returns it to \code{GUEST}, revoking transfer grants
-and leaving active calls). Alternatively, a fresh \code{GUEST} socket that invokes
-\code{BIND\_TRANSFER} or \code{BIND\_DOWNLOAD} permanently becomes a dedicated file socket
-(\code{CONN\_UPLOAD} or \code{CONN\_DOWNLOAD}) and rejects ordinary main-socket requests.
+\subsection{Non-Blocking TLS~1.2+ and Connection Lifecycle (\texttt{common/tls.c})}
+The TLS wrapper (\code{common/tls.c}) acts as a \textbf{2-in-1 transport layer}: when enabled
+(\code{-C/-K} on server, \code{--tls --ca} on client), OpenSSL enforces TLS~1.2+
+encryption and server verification~\cite{rfc8446}; when disabled, the exact same upper-layer
+code falls back to plain TCP. TLS sockets are switched to \code{O\_NONBLOCK} after handshake,
+and both server \code{select()} and client \code{poll()} check \code{SSL\_pending()} before
+sleeping so frames already decrypted inside OpenSSL's buffer never stall.
+
+As Figure~\ref{fig:fsm} shows, \code{CONN\_MAIN} stays open across the session (\code{LOGOUT}
+returns to \code{GUEST} without closing); if connectivity drops or \code{PING} goes unanswered
+for 90~s, the \emph{client} initiates reconnection. File sockets (\code{CONN\_UPLOAD},
+\code{CONN\_DOWNLOAD}) connect on the \textbf{same port 3000}, bind one transfer, and close
+immediately upon completion.
 
 \begin{figure}[htbp]
   \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
+  \resizebox{0.94\textwidth}{!}{\begin{tikzpicture}[
     font=\sffamily\footnotesize,
-    st/.style={draw=boxstroke, fill=boxfill, rounded corners=6pt, line width=0.8pt,
-               align=center, inner sep=6pt, minimum width=3.1cm},
-    endst/.style={draw=boxstroke, fill=accentfill, rounded corners=6pt, line width=0.8pt,
-                  align=center, inner sep=6pt, minimum width=2.9cm},
-    arr/.style={-{Stealth[length=2mm]}, draw=boxstroke, line width=0.75pt},
+    st/.style={draw=boxstroke, fill=boxfill, rounded corners=5pt, line width=0.75pt,
+               align=center, inner sep=5.5pt, minimum width=3.0cm},
+    endst/.style={draw=boxstroke, fill=accentfill, rounded corners=5pt, line width=0.75pt,
+                  align=center, inner sep=5.5pt, minimum width=2.8cm},
+    arr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
     lbl/.style={font=\sffamily\scriptsize, align=center}
   ]
-    \node[st] (guest) {\textbf{Guest} (\code{CONN\_MAIN})\\\code{user\_id = 0}};
-    \node[st, right=4.3cm of guest] (auth) {\textbf{Authenticated}\\\code{user\_id > 0}};
-    \node[st, fill=white, below=1.55cm of guest, xshift=-2.05cm] (up) {\textbf{Upload Socket}\\\code{CONN\_UPLOAD}};
-    \node[st, fill=white, below=1.55cm of guest, xshift=2.05cm] (dl) {\textbf{Download Socket}\\\code{CONN\_DOWNLOAD}};
-    \node[endst, below=1.55cm of auth] (closed) {\textbf{Closed}\\cleanup \& revoke};
+    \node[st] (guest) {\textbf{CONN\_MAIN (GUEST)}\\\code{user\_id = 0}};
+    \node[st, right=4.9cm of guest] (auth) {\textbf{CONN\_MAIN (AUTH)}\\\code{user\_id > 0}};
+    \node[st, fill=white, below=1.45cm of guest, xshift=-2.0cm] (up) {\textbf{CONN\_UPLOAD}\\1 file upload};
+    \node[st, fill=white, below=1.45cm of guest, xshift=2.0cm] (dl) {\textbf{CONN\_DOWNLOAD}\\1 file download};
+    \node[endst, below=1.45cm of auth] (closed) {\textbf{CLOSED}\\revoke \& leave};
 
-    \draw[arr] ([xshift=-1.1cm]guest.west) -- node[lbl, above]{TCP/TLS\\accept} (guest.west);
-    \draw[arr] ([yshift=5pt]guest.east) -- node[lbl, above]{\code{LOGIN} / \code{OK}} ([yshift=5pt]auth.west);
-    \draw[arr] ([yshift=-5pt]auth.west) -- node[lbl, below]{\code{LOGOUT} / \code{OK}\\(revoke grants, leave call)} ([yshift=-5pt]guest.east);
-    \draw[arr] (guest.south west) -- node[lbl, left, xshift=-2pt]{\code{BIND\_TRANSFER} / \code{OK}} (up.north);
-    \draw[arr] (guest.south east) -- node[lbl, right, xshift=2pt]{\code{BIND\_DOWNLOAD} / \code{OK}} (dl.north);
-    \draw[arr, dashed] (auth.south) -- node[lbl, right, xshift=2pt]{EOF / \code{PROTOCOL\_ERROR}\\revoke + auto-leave} (closed.north);
-    \draw[arr, dashed] (dl.east) -- node[lbl, above]{EOF / done} (closed.west);
-    \draw[arr, dashed] (up.south) -- ++(0,-0.6cm) -| node[lbl, pos=0.25, below]{EOF before \code{FINISH\_UPLOAD} $\rightarrow$ unlink \code{.part}} (closed.south);
+    \draw[arr] ([xshift=-1.0cm]guest.west) -- node[lbl, above]{accept\\:3000} (guest.west);
+    \draw[arr] ([yshift=4pt]guest.east) -- node[lbl, above]{\code{LOGIN} / \code{OK}} ([yshift=4pt]auth.west);
+    \draw[arr] ([yshift=-4pt]auth.west) -- node[lbl, below]{\code{LOGOUT} (revoke grants, leave call)} ([yshift=-4pt]guest.east);
+    \draw[arr] (guest.south west) -- node[lbl, left, xshift=-2pt]{\code{BIND\_TRANSFER}} (up.north);
+    \draw[arr] (guest.south east) -- node[lbl, right, xshift=2pt]{\code{BIND\_DOWNLOAD}} (dl.north);
+    \draw[arr, dashed] (auth.south) -- node[lbl, right, xshift=2pt]{EOF / \code{PROTOCOL\_ERROR}\\client reconnects if dropped} (closed.north);
+    \draw[arr, dashed] (dl.east) -- node[lbl, above]{done / EOF} (closed.west);
+    \draw[arr, dashed] (up.south) -- ++(0,-0.55cm) -| node[lbl, pos=0.26, below]{done or EOF $\rightarrow$ unlink unfinished \code{.part}} (closed.south);
   \end{tikzpicture}}
-  \caption{Per-connection role and authentication state machine (\code{server/conn.h},
-  \code{server/dispatch.c}).}
+  \caption{Connection lifecycle on port 3000: persistent \code{CONN\_MAIN} vs.\ ephemeral file
+  sockets.}
   \label{fig:fsm}
 \end{figure}
 
-\subsection{Message Sequence Diagrams}
-Figures~\ref{fig:seq-task}, \ref{fig:seq-file}, and~\ref{fig:seq-call} trace the three key
-multi-peer protocol interactions: optimistic task collaboration, non-blocking separate-socket
-file transfer, and WebRTC video call signaling.
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\scriptsize,
-    actor/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, minimum width=2.4cm,
-                  minimum height=0.55cm, font=\sffamily\bfseries\scriptsize},
-    arr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
-    rarr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, dashed, line width=0.75pt}
-  ]
-    \node[actor] (a) at (0,0) {Alice (Owner)};
-    \node[actor] (s) at (4.7,0) {Server Worker};
-    \node[actor] (d) at (9.1,0) {SQLite (\code{db\_lock})};
-    \node[actor] (b) at (13.3,0) {Bob (Member)};
-
-    \foreach \x in {0,4.7,9.1,13.3} {\draw[draw=codeborder, line width=0.8pt] (\x,-0.3) -- (\x,-5.6);}
-
-    \draw[arr]  (0,-0.8)  -- node[above]{\code{CREATE\_TASK} (\code{"Implement TLS"})} (4.7,-0.8);
-    \draw[arr]  (4.7,-1.15) -- node[above]{\code{BEGIN IMMEDIATE; INSERT; COMMIT}} (9.1,-1.15);
-    \draw[rarr] (4.7,-1.6)  -- node[above]{\code{RES OK} (\code{task\_id:1, version:1})} (0,-1.6);
-    \draw[arr]  (4.7,-1.6)  -- node[above]{\code{EVENT TASK\_CREATED}} (13.3,-1.6);
-
-    \draw[arr]  (13.3,-2.35) -- node[above]{\code{SET\_TASK\_STATUS} (\code{IN\_PROGRESS, expected\_version:1})} (4.7,-2.35);
-    \draw[arr]  (4.7,-2.75) -- node[above]{\code{UPDATE ... version=2 WHERE version=1}} (9.1,-2.75);
-    \draw[rarr] (4.7,-3.2)  -- node[above]{\code{RES OK} (\code{version:2})} (13.3,-3.2);
-    \draw[arr]  (4.7,-3.2)  -- node[above]{\code{EVENT TASK\_UPDATED} (\code{version:2})} (0,-3.2);
-
-    \draw[arr]  (0,-4.05) -- node[above]{\code{SET\_TASK\_STATUS} (\code{COMPLETED, expected\_version:1})} (4.7,-4.05);
-    \draw[arr]  (4.7,-4.45) -- node[above]{stored \code{version=2 != 1} $\rightarrow$ \code{ROLLBACK}} (9.1,-4.45);
-    \draw[rarr] (4.7,-4.95) -- node[above]{\code{RES ERROR VERSION\_CONFLICT} (no change, no \code{EVENT})} (0,-4.95);
-  \end{tikzpicture}}
-  \caption{Task creation, commit-before-notify push, and optimistic concurrency rejection
-  (\code{VERSION\_CONFLICT}). Section~\ref{sec:test-conc} shows the matching live server log.}
-  \label{fig:seq-task}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\scriptsize,
-    actor/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, minimum width=2.4cm,
-                  minimum height=0.55cm, font=\sffamily\bfseries\scriptsize},
-    arr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
-    rarr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, dashed, line width=0.75pt}
-  ]
-    \node[actor] (m) at (0,0) {Client Main Sock};
-    \node[actor] (f) at (4.5,0) {Client File Sock};
-    \node[actor] (s) at (9.3,0) {TeamFlow Server};
-    \node[actor] (p) at (13.4,0) {Project Peers};
-
-    \foreach \x in {0,4.5,9.3,13.4} {\draw[draw=codeborder, line width=0.8pt] (\x,-0.3) -- (\x,-6.4);}
-
-    \draw[arr]  (0,-0.8)  -- node[above]{\code{UPLOAD\_FILE} (\code{task\_id, file\_name, size})} (9.3,-0.8);
-    \draw[rarr] (9.3,-1.3) -- node[above]{\code{RES OK} (\code{upload\_id, transfer\_token, chunk\_size=32768})} (0,-1.3);
-    \draw[arr]  (4.5,-1.9) -- node[above]{\code{BIND\_TRANSFER} (fresh TCP/TLS) $\leftrightarrow$ \code{RES OK}} (9.3,-1.9);
-    \draw[arr]  (4.5,-2.5) -- node[above]{\code{FILE\_CHUNK} ($\times K$, 32~KiB raw $\rightarrow$ Base64) $\leftrightarrow$ \code{RES OK}} (9.3,-2.5);
-    \draw[arr, dotted] (0,-3.05) -- node[above, fill=white]{Interactive \code{SEND\_CHAT} / \code{GET\_TASKS} stays unblocked ($<1$~s)} (9.3,-3.05);
-    \draw[arr]  (4.5,-3.65) -- node[above]{\code{FINISH\_UPLOAD} $\rightarrow$ SHA-256 + atomic \code{rename()} + \code{COMMIT}} (9.3,-3.65);
-    \draw[rarr] (9.3,-4.15) -- node[above]{\code{RES OK} (\code{file\_id, hash})} (4.5,-4.15);
-    \draw[arr]  (9.3,-4.15) -- node[above]{\code{EVENT FILE\_ATTACHED}} (13.4,-4.15);
-
-    \draw[arr]  (0,-4.95) -- node[above]{\code{DOWNLOAD\_FILE} (\code{file\_id}) $\leftrightarrow$ \code{RES OK} (\code{download\_id, token, hash})} (9.3,-4.95);
-    \draw[arr]  (4.5,-5.5) -- node[above]{\code{BIND\_DOWNLOAD} + \code{READ\_FILE} (\code{offset=0}) $\rightarrow$ \code{RES OK}} (9.3,-5.5);
-    \draw[rarr] (9.3,-6.05) -- node[above]{Unicast \code{EVENT FILE\_CHUNK} ($\times K$) $\rightarrow$ \code{EVENT DOWNLOAD\_COMPLETE}} (4.5,-6.05);
-  \end{tikzpicture}}
-  \caption{Separate-socket chunked file upload and download (\code{server/h\_file.c}). Main
-  socket RPCs proceed concurrently without head-of-line blocking.}
-  \label{fig:seq-file}
-\end{figure}
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\scriptsize,
-    actor/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, minimum width=2.3cm,
-                  minimum height=0.55cm, font=\sffamily\bfseries\scriptsize},
-    arr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
-    rarr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, dashed, line width=0.75pt}
-  ]
-    \node[actor] (a) at (0,0) {Alice (Owner)};
-    \node[actor] (s) at (4.7,0) {TeamFlow Server};
-    \node[actor] (b) at (9.5,0) {Bob (Member)};
-    \node[actor, dashed] (j) at (13.5,0) {Janus SFU (opt.)};
-
-    \foreach \x in {0,4.7,9.5,13.5} {\draw[draw=codeborder, line width=0.8pt] (\x,-0.3) -- (\x,-6.4);}
-
-    \draw[arr]  (0,-0.8)  -- node[above]{\code{CREATE\_CALL} (\code{project\_id})} (4.7,-0.8);
-    \draw[rarr] (4.7,-1.25) -- node[above]{HTTP POST \code{create} room (outside \code{db\_lock})} (13.5,-1.25);
-    \draw[rarr] (4.7,-1.75) -- node[above]{\code{RES OK} (\code{call\_id, pc-1-1, ice\_servers})} (0,-1.75);
-    \draw[arr]  (4.7,-1.75) -- node[above]{\code{EVENT CALL\_STARTED}} (9.5,-1.75);
-
-    \draw[arr]  (9.5,-2.4) -- node[above]{\code{JOIN\_CALL} (\code{call\_id}) $\leftrightarrow$ \code{RES OK} (\code{pc-1-2, participants})} (4.7,-2.4);
-    \draw[arr]  (4.7,-2.9) -- node[above]{\code{EVENT PARTICIPANT\_JOINED}} (0,-2.9);
-
-    \draw[arr]  (9.5,-3.55) -- node[above]{\code{RTC\_DESCRIPTION} (offer $\le 256$~KiB, \code{target\_pc\_id=pc-1-1})} (4.7,-3.55);
-    \draw[arr]  (4.7,-4.0)  -- node[above]{\code{EVENT RTC\_DESCRIPTION} (offer)} (0,-4.0);
-    \draw[arr]  (0,-4.5)    -- node[above]{\code{RTC\_DESCRIPTION} (answer) + \code{ICE\_CANDIDATE} ($\times N$, \code{null})} (4.7,-4.5);
-    \draw[arr]  (4.7,-4.95) -- node[above]{\code{EVENT RTC\_DESCRIPTION} (answer) + \code{EVENT ICE\_CANDIDATE}} (9.5,-4.95);
-
-    \draw[{Stealth[length=2mm]}-{Stealth[length=2mm]}, line width=1pt, draw=boxstroke]
-      (0,-5.5) -- node[above, fill=accentfill, inner sep=1.5pt]{WebRTC Media Plane (DTLS-SRTP Audio + Video over UDP)} (9.5,-5.5);
-
-    \draw[arr]  (0,-6.1)  -- node[above]{\code{END\_CALL} (Owner)} (4.7,-6.1);
-    \draw[arr]  (4.7,-6.1) -- node[above]{\code{EVENT CALL\_ENDED}} (9.5,-6.1);
-    \draw[rarr] (4.7,-6.35) -- node[below]{HTTP \code{destroy}} (13.5,-6.35);
-  \end{tikzpicture}}
-  \caption{Call lifecycle, peer-targeted WebRTC SDP/ICE relay, and optional Janus SFU
-  orchestration (\code{server/h\_call.c}, \code{server/sfu.c}).}
-  \label{fig:seq-call}
-\end{figure}
-
-\subsection{Error Codes and Exception Handling}
-The server enforces a strict two-tier boundary. \textbf{Tier~1 (Close):} if framing is broken
-($N=0$, $N>256$~KiB, non-SDP $N>64$~KiB, invalid UTF-8, non-object JSON, or missing/invalid
-\code{kind}/\code{id}), stream synchronization cannot be trusted; the server sends best-effort
-\code{EVENT PROTOCOL\_ERROR} and closes the socket. \textbf{Tier~2 (Keep):} once \code{id} is
-valid, every application, authorization, conflict, transfer, call, and backpressure error
-returns \code{RES ERROR} echoing \code{id} and keeps the socket healthy. Table~\ref{tab:errors}
-lists all \textbf{22 error codes} in \code{common/protocol.h}.
-
-\begin{table}[!htbp]
-  \centering
-  \footnotesize
-  \renewcommand{\arraystretch}{1.04}
-  \begin{tabularx}{\textwidth}{@{}L{3.55cm}L{0.95cm}L{5.6cm}Y@{}}
-    \toprule
-    \textbf{Error code} & \textbf{Conn} & \textbf{Cause} & \textbf{Client recovery} \\
-    \midrule
-    \code{PROTOCOL\_ERROR} & Close & $N=0$, bad UTF-8/JSON, invalid \code{kind}/\code{id}. & Reconnect; fix encoder. \\
-    \code{MESSAGE\_TOO\_LARGE} & Close & $N>256$~KiB, or non-SDP $N>64$~KiB. & Reconnect; obey size cap. \\
-    \midrule
-    \code{INVALID\_REQUEST} & Keep & Bad fields/dates/role, non-member assignee, empty/invalid patch, self-DM, duplicate invite/call. & Fix input or UI state. \\
-    \code{UNKNOWN\_TYPE} & Keep & \code{REQ.type} not among the 39 handlers. & Check protocol version. \\
-    \code{NOT\_LOGGED\_IN} & Keep & Any of 32 protected main-socket actions while guest. & Execute \code{LOGIN}, retry. \\
-    \code{PERMISSION\_DENIED} & Keep & Outsider accessing project; non-owner \code{INVITE\_MEMBER}/\code{END\_CALL}; bad upload token. & Surface auth error. \\
-    \code{NOT\_FOUND} & Keep & Missing project, task, file, call, user, or non-owned invite/upload. & Refresh local state. \\
-    \code{USERNAME\_TAKEN} & Keep & Duplicate username on \code{REGISTER}. & Pick another username. \\
-    \code{INVALID\_CREDENTIALS} & Keep & Unknown username or wrong PBKDF2 password. & Re-enter credentials. \\
-    \code{INVALID\_STATUS} & Keep & Task status outside the 5 allowed values. & Use valid status enum. \\
-    \code{VERSION\_CONFLICT} & Keep & \code{expected\_version != tasks.version}. & Reload task, resubmit. \\
-    \code{INVITATION\_NOT\_PENDING} & Keep & Invitation already \code{ACCEPTED}/\code{DECLINED}. & Refresh invitations. \\
-    \midrule
-    \code{FILE\_TOO\_LARGE} & Keep & Declared size or cumulative chunks $>10$~MiB. & Enforce 10~MiB cap. \\
-    \code{QUOTA\_EXCEEDED} & Keep & Reserved constant for per-project storage quotas. & Free space and retry. \\
-    \code{TRANSFER\_EXPIRED} & Keep & Token expired ($>$TTL), reused, or revoked by \code{LOGOUT}/disconnect. & Re-authorize transfer. \\
-    \code{INVALID\_CHUNK} & Keep & Out-of-order \code{index}, bad Base64, 0B or $>32$~KiB chunk. & Check status / restart. \\
-    \code{UPLOAD\_INCOMPLETE} & Keep & \code{FINISH\_UPLOAD} before binding or short bytes. & Finish chunks / retry. \\
-    \midrule
-    \code{CALL\_NOT\_ACTIVE} & Keep & Action targeting an \code{ENDED} call. & Close peer connections. \\
-    \code{INVALID\_SIGNAL} & Keep & Unbound \code{pc\_id}, unknown \code{target\_pc\_id}, bad SDP/ICE. & Refresh \code{GET\_ACTIVE\_CALL}. \\
-    \code{SFU\_UNAVAILABLE} & Keep & Configured Janus SFU (\code{-S}) unreachable/error. & Retry or check SFU. \\
-    \midrule
-    \code{BUSY} & Keep & Worker queue full (256), 128 transfer slots, 64 calls, or 32 peers. & Backoff and retry. \\
-    \code{INTERNAL\_ERROR} & Keep & Unexpected SQLite, disk, or CSPRNG failure. & Retry; inspect log. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Complete catalog of all 22 protocol error codes (\code{common/protocol.h}).}
-  \label{tab:errors}
-\end{table}
-
 % =============================================================================
 \FloatBarrier
-\section{System Implementation}
+\section{Server Networking Core and Multi-Threading}
 % =============================================================================
+\bigpicture{Instead of creating one thread per client, the C11 server pairs one \code{select()}
+I/O receptionist thread with 8 worker threads sharing a bounded 256-job queue---serving many
+clients in parallel while preserving strict per-client command order and avoiding deadlocks.}
 
-\subsection{Source Code Organization}
-The custom C11 codebase comprises \textbf{8{,}195 lines of C} (including 741 lines of headers,
-excluding the vendored cJSON library), complemented by \code{schema.sql} (126 lines), the
-Python~3 WebSocket bridge (493 lines), and the React SPA (\code{web/src/}, 7{,}158 lines).
-Table~\ref{tab:modules} lists each subsystem and its exact line count.
+Figure~\ref{fig:server-core} illustrates the four stages every incoming packet traverses inside
+the server process.
 
-\begin{table}[htbp]
+\begin{figure}[htbp]
   \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{4.5cm}rY@{}}
-    \toprule
-    \textbf{Module / Files} & \textbf{Lines} & \textbf{Responsibility} \\
-    \midrule
-    \code{common/protocol.h}, \code{frame.[ch]}, \code{tls.[ch]}, \code{util.[ch]} & 816 & Wire constants, 4B framing + \code{[SEND]}/\code{[RECV]} printing, OpenSSL TLS~1.2+, strict Base64 \& CSPRNG. \\
-    \code{server/main.c}, \code{net.[ch]}, \code{conn.[ch]}, \code{pool.[ch]}, \code{session.[ch]} & 740 & CLI flags, \code{select()} + \code{SSL\_pending()} I/O loop, refcounted connections, bounded worker pool, push registry. \\
-    \code{server/dispatch.[ch]}, \code{request.[ch]}, \code{db.[ch]}, \code{log.[ch]}, \code{password.[ch]}, \code{sfu.[ch]} & 1{,}173 & UTF-8/JSON validation \& routing, SQLite tx wrapper, redacted log file, PBKDF2-SHA256, Janus HTTP client. \\
-    \code{server/h\_auth.c}, \code{h\_project.c}, \code{h\_task.c}, \code{h\_chat.c}, \code{h\_comment.c}, \code{h\_dm.c}, \code{h\_file.c}, \code{h\_call.c}, \code{handlers.h} & 2{,}916 & Single-responsibility handlers for all 39 \code{REQ} and 20 \code{EVENT} types across all 7 collaboration domains. \\
-    \code{client/main.c}, \code{conn.[ch]}, \code{render.[ch]}, \code{cli.[ch]}, \code{gantt.[ch]}, \code{transfer.[ch]} & 2{,}363 & Modular CLI client: TLS, pending table, PING/reconnect/catch-up, display dedup, live ASCII Gantt, file workers. \\
-    \code{tools/rawclient.c} & 187 & Raw framing tester (\code{!split}, \code{!pair}, \code{!flood}, \code{!len}). \\
-    \code{schema.sql}, \code{tools/call\_bridge.py}, \code{web/src/*} & 7{,}777 & 11-table SQLite schema; stdlib HTTP/HTTPS + WS/WSS bridge; Jira-inspired React web client. \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Source code organization and measured line counts (excluding vendored \code{cJSON.[ch]}).}
-  \label{tab:modules}
-\end{table}
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    stg/.style={draw=boxstroke, fill=boxfill, rounded corners=3pt, line width=0.75pt,
+                align=left, inner sep=6pt, minimum width=3.45cm, minimum height=2.95cm},
+    arr/.style={-{Stealth[length=2mm]}, draw=boxstroke, line width=0.8pt}
+  ]
+    \node[stg] (s1) at (0,0) {%
+      \textbf{Stage 1: I/O Reception}\\\code{server/net.c}\\[3pt]
+      \textbullet~\code{select()} on \code{listenfd},\\
+      \quad idle clients, \code{wake\_pipe}\\
+      \textbullet~Check \code{SSL\_pending()}\\
+      \textbullet~Cut frame, set \code{busy=1}\\
+      \textbullet~On EOF: \code{drop()} cleans\\
+      \quad session, files \& calls};
 
-\subsection{Sockets, \code{select()} I/O Loop, TLS~1.2+, and Worker Pool}
-The server initializes its IPv4 listener with \code{SO\_REUSEADDR}, ignores \code{SIGPIPE} so
-vanished peers return \code{EPIPE} rather than terminating the process, and sets a 2-second
-\code{SO\_SNDTIMEO} on accepted sockets so one stalled peer cannot pin a worker thread
-forever~\cite{stevens2003,it4062ch4,it4062ch6}. When \code{-C cert.pem -K key.pem} is passed,
-\code{tls\_accept()} enforces \code{TLS1\_2\_VERSION} minimum~\cite{rfc8446}, completes the
-handshake within 2~s, and switches the descriptor to \code{O\_NONBLOCK}.
+    \node[stg, right=0.55cm of s1] (s2) {%
+      \textbf{Stage 2: Worker Pool}\\\code{pool.c}, \code{conn.c}\\[3pt]
+      \textbullet~Ring queue (cap 256);\\
+      \quad full $\rightarrow$ \code{RES ERROR BUSY}\\
+      \textbullet~8 worker threads pull\\
+      \textbullet~Refcount \code{refs}: free\\
+      \quad only when \code{refs==0}\\
+      \textbullet~Per-conn \code{send\_mutex}};
 
-Listing~\ref{lst:net} illustrates the central subtlety of combining OpenSSL with
-\code{select()}: if OpenSSL decrypted two frames from one TLS record, the second frame sits in
-user-space memory while the kernel socket appears unreadable. Checking \code{tls\_pending()}
-before \code{select()} prevents stalled frames, while \code{c->busy} and \code{RBUF\_LIMIT}
-(256~KiB + 4~B) apply natural TCP flow control to flooding clients.
+    \node[stg, right=0.55cm of s2] (s3) {%
+      \textbf{Stage 3: Dispatch \& DB}\\\code{dispatch.c}, \code{request.c}\\[3pt]
+      \textbullet~Validate UTF-8, JSON,\\
+      \quad socket role \& login\\
+      \textbullet~Route to 39 handlers\\
+      \textbullet~\code{req\_begin()}: \code{db\_lock}\\
+      \quad + \code{BEGIN IMMEDIATE}\\
+      \textbullet~Queue \code{EVENT}s in \code{r->push}};
 
-\begin{lstlisting}[style=ccode,float=htbp,caption={I/O loop handling \code{SSL\_pending()}, per-connection ordering, and bounded pool backpressure (\code{server/net.c}, shortened).},label=lst:net]
-for (int i = 0; i < MAX_CONNS; i++) {
-    Conn *c = conns[i];
-    if (c == NULL || atomic_load(&c->busy) || c->rbuf.len >= RBUF_LIMIT)
-        continue;                           /* 1 job in flight per conn */
-    if (c->ssl) {
-        pthread_mutex_lock(&c->send_mutex); /* serialize SSL* access */
-        int pend = tls_pending(c->ssl);
-        pthread_mutex_unlock(&c->send_mutex);
-        if (pend > 0) { ssl_ready[i] = 1; any_ssl_pending = 1; }
-    }
-    FD_SET(c->fd, &readable);
+    \node[stg, fill=accentfill, right=0.55cm of s3] (s4) {%
+      \textbf{Stage 4: Commit \& Push}\\\code{session.c}\\[3pt]
+      \textbullet~1) \code{req\_end()}: \code{COMMIT}\\
+      \quad and release \code{db\_lock}\\
+      \textbullet~2) Send \code{RES} to sender\\
+      \textbullet~3) Two-phase push:\\
+      \quad copy peers+\code{conn\_ref()},\\
+      \quad unlock, send (\code{except=c})};
+
+    \draw[arr] (s1.east) -- (s2.west);
+    \draw[arr] (s2.east) -- (s3.west);
+    \draw[arr] (s3.east) -- (s4.west);
+    \draw[arr, dashed] (s4.south) -- ++(0,-0.55cm) -| node[below, pos=0.25]{Worker sets \code{busy=0} and writes 1 byte to \code{wake\_pipe} $\rightarrow$ wakes \code{select()}} (s1.south);
+  \end{tikzpicture}}
+  \caption{Four-stage packet pipeline inside the C11 server: from \code{select()} reception to
+  commit-before-notify push.}
+  \label{fig:server-core}
+\end{figure}
+
+\subsection{Reception Loop, Per-Connection Ordering, and Safe Cleanup (\texttt{server/net.c})}
+The single I/O thread places \code{listenfd}, every non-busy client socket, and an internal
+non-blocking \code{wake\_pipe} into \code{select()}~\cite{stevens2003,it4062ch4}, sleeping at
+0\% CPU until kernel data arrives. Once a complete frame is extracted from a client, the I/O
+thread sets \code{c->busy = 1} and temporarily omits that socket from \code{select()}. This
+simple invariant guarantees that requests from a single client always execute in FIFO order
+while all other clients continue running in parallel across the 8 workers. When a peer closes
+or breaks framing, \code{drop()} removes it from active sessions, revokes its transfer tokens
+(\code{file\_on\_conn\_close}), and detaches it from any active call
+(\code{call\_on\_conn\_leave}).
+
+\subsection{Bounded Pool, Reference Counting, and \texttt{send\_mutex} (\texttt{pool.c}, \texttt{conn.c})}
+If all 256 queue slots fill under load, the I/O thread immediately replies \code{RES ERROR BUSY}
+to protect server memory without dropping the client. When a worker finishes a job, it resets
+\code{busy = 0} and writes 1 byte into \code{wake\_pipe} to wake \code{select()} immediately
+for the next buffered frame. Two primitives eliminate race conditions~\cite{it4062ch6}:
+\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
+  \item \textbf{Reference counting (\code{refs}):} Every owner holding a \code{Conn*} (I/O
+        table, queued job, active call participant, push snapshot) increments \code{conn\_ref()}
+        and releases with \code{conn\_unref()}; the socket, \code{SSL*}, and struct are freed
+        only when \code{refs == 0}, preventing use-after-free crashes on abrupt disconnects.
+  \item \textbf{Per-connection \code{send\_mutex}:} Serializes outbound writes (and OpenSSL
+        \code{SSL\_read}/\code{SSL\_write}) on each connection so two workers pushing events to
+        the same client never interleave bytes. A 2~s \code{SO\_SNDTIMEO} caps stalled writes.
+\end{itemize}
+
+\begin{lstlisting}[style=ccode,float=htbp,caption={Bounded submission, commit-before-notify, and two-phase push (\code{net.c}, \code{dispatch.c}, shortened).},label=lst:core]
+/* server/net.c: 1 job in flight per conn; wake_pipe resumes select() */
+atomic_store(&c->busy, 1); conn_ref(c);
+if (pool_submit((Job){c, body, len}) < 0) {   /* queue full (256) */
+    atomic_store(&c->busy, 0); conn_unref(c);
+    dispatch_busy(c, body, len);              /* RES ERROR BUSY */
 }
-struct timeval zero_tv = {0, 0};
-select(maxfd + 1, &readable, NULL, NULL, any_ssl_pending ? &zero_tv : NULL);
-...
-atomic_store(&c->busy, 1);
-conn_ref(c);
-if (pool_submit((Job){c, body, len}) < 0) { /* queue full (256) */
-    atomic_store(&c->busy, 0);
-    conn_unref(c);
-    dispatch_busy(c, body, len);            /* RES ERROR BUSY, keep open */
-}
-\end{lstlisting}
 
-\subsection{Request Pipeline, Transactions, and Optimistic Concurrency}
-Every worker executes \code{run\_request()} in \code{server/dispatch.c} (Listing~\ref{lst:disp}).
-To guarantee zero deadlocks across concurrent workers, locks follow a strict hierarchy:
-\code{db\_lock} $\rightarrow$ \code{transfer\_mutex} / \code{call\_mutex}. The
-\code{sessions\_mutex} is held only to copy target \code{Conn*} pointers with \code{conn\_ref()},
-then released before calling \code{conn\_send\_json()}. External HTTP calls to Janus SFU in
-\code{h\_create\_call()} explicitly invoke \code{req\_abort()} so \code{db\_lock} is never held
-across network I/O. Because \code{req\_end()} commits before \code{send\_ok()} and
-\code{session\_push()}, peers never observe uncommitted state.
-
-\begin{lstlisting}[style=ccode,float=htbp,caption={Commit-before-notify dispatch and atomic optimistic-lock task update (\code{server/dispatch.c} \& \code{server/h\_task.c}, shortened).},label=lst:disp]
-/* server/dispatch.c: run_request() */
-if (r.err_code == NULL)
-    handlers[k].fn(&r);            /* validates auth + runs SQL inside tx */
-req_end(&r);                       /* COMMIT or ROLLBACK, release db_lock */
-
-if (r.err_code) {
-    if (!r.res_sent) send_error(c, id, r.err_code, r.err_msg);
-} else {
+/* server/dispatch.c: COMMIT -> RES -> EVENT push (no self-echo) */
+if (r.err_code == NULL) handlers[k].fn(&r);   /* runs in BEGIN IMMEDIATE */
+req_end(&r);                                  /* COMMIT/ROLLBACK, unlock DB */
+if (r.err_code) { if (!r.res_sent) send_error(c, id, r.err_code, r.err_msg); }
+else {
     if (!r.res_sent) { send_ok(c, id, r.res); r.res = NULL; }
     for (int i = 0; i < r.npush; i++)
         session_push(r.push[i].users, r.push[i].n, r.push[i].event, c);
 }
-
-/* server/h_task.c: compare-and-swap version check inside BEGIN IMMEDIATE */
-if (version != expected)
-    return req_error(r, TF_ERR_VERSION_CONFLICT,
-                     "task is at version %lld, not %lld; reload it", version, expected);
-db_run("UPDATE tasks SET status = ?, version = version + 1 "
-       "WHERE id = ? AND version = ?", "sii", status, task_id, expected);
 \end{lstlisting}
 
-\subsection{Separate-Socket File Transfer, Security, and Client Reconnect}
-\textbf{Atomic file storage and SHA-256.} When \code{BIND\_TRANSFER} binds a fresh file socket,
-the server opens a temporary \code{.part} file and initializes an OpenSSL \code{EVP\_MD\_CTX}
-SHA-256 digest. Each \code{FILE\_CHUNK} decodes strict canonical Base64 and streams raw bytes
-to disk and SHA-256 \emph{outside} \code{transfer\_mutex}. On \code{FINISH\_UPLOAD}
-(Listing~\ref{lst:file}), the server verifies exact byte count, finalizes the SHA-256 hex
-digest, atomically moves the file to a server-generated path via \code{rename()}, and inserts
-the metadata row into \code{files}. Any failure unlinks the temporary file so no orphan or
-corrupt attachment is ever exposed.
-
-\begin{lstlisting}[style=ccode,float=htbp,caption={Streaming SHA-256 finalization and atomic rename on \code{FINISH\_UPLOAD} (\code{server/h\_file.c}, shortened).},label=lst:file]
-int flush_ok = (fp != NULL && fflush(fp) == 0 && fclose(fp) == 0);
-int sha_ok   = (sha != NULL && EVP_DigestFinal_ex(sha, digest, &dlen) == 1 && dlen == 32);
-tf_bytes_to_hex(digest, 32, sha_hex);
-/* Client file_name is metadata only; disk path is strictly server-generated. */
-snprintf(final_path, sizeof(final_path), "%s/file_%lld_%s.bin", storage_root, upload_id, rand_hex);
-if (!flush_ok || !sha_ok || rename(temp_path, final_path) < 0) {
-    unlink(temp_path);
-    return req_error(r, TF_ERR_INTERNAL_ERROR, "failed to finalize uploaded file");
-}
-if (req_begin(r) || require_member(r, project_id) < 0 ||
-    db_run("INSERT INTO files(...) VALUES (?,?,?,?,?,?,?)", ...)) {
-    unlink(final_path);            /* rollback file if DB insert or ACL fails */
-    return;
-}
-\end{lstlisting}
-
-\textbf{Credential security and redacted logging.} \code{server/password.c} hashes passwords
-with PBKDF2-HMAC-SHA256 (100{,}000 rounds, 16-byte CSPRNG salt) outside \code{db\_lock} so
-slow hashing never blocks other users' queries. While console \code{stdout} prints unaltered
-wire JSON for protocol grading, \code{server/log.c} (and \code{call\_bridge.py --log-file})
-replaces \code{"password":"..."} with \code{"password":"***"} while preserving the true byte
-length \code{len=}.
-
-\textbf{Client auto-reconnect and catch-up.} In \code{client/conn.c}, an idle timer emits
-\code{PING} after 30~s (\code{-i}) and forces reconnection if no frame arrives for 90~s
-(\code{-t}). Reconnect retries use exponential backoff (200~ms $\rightarrow$ 5{,}000~ms in CLI;
-1~s $\rightarrow$ 10~s in React). After TCP/TLS reconnects, both clients automatically re-run
-\code{LOGIN} (from in-memory credentials wiped on \code{LOGOUT}); the CLI client replays queued
-offline mutations, and both clients refresh projects, invitations, tasks, active calls, and
-incremental chat/DM history via tracked \code{after\_message\_id} cursors with display-layer
-deduplication.
+\subsection{Dispatch, Transactions, and Two-Phase \texttt{session\_push()}}
+As Listing~\ref{lst:core} shows, \code{dispatch\_job()} validates UTF-8, JSON, and socket role
+flags (\code{GUEST\_ONLY}, \code{NEED\_LOGIN}, \code{FILE\_BIND}, \code{FILE\_UPLOAD},
+\code{FILE\_DOWNLOAD}) before invoking the handler. Handlers open a single SQLite transaction
+(\code{req\_begin()}) and queue outgoing notifications in \code{r->push[]}. Only after
+\code{req\_end()} commits and releases \code{db\_lock} does the server send \code{RES OK} and
+run \code{session\_push()} in \textbf{two phases}: (1)~briefly lock \code{sessions\_mutex} to
+copy recipient \code{Conn*} pointers with \code{conn\_ref()} (skipping \code{except = c} to
+avoid self-echo while still updating the user's second tab/device), then unlock; (2)~transmit
+frames outside the lock so one slow client never blocks broadcasts to anyone else.
 
 % =============================================================================
 \FloatBarrier
-\section{Testing and Evaluation}
+\section{Dedicated-Socket File Transfer}
 % =============================================================================
+\bigpicture{Because each connection processes one frame at a time (\code{busy = 1}), sending a
+10~MiB file ($\approx 320$ chunks) over \code{CONN\_MAIN} would block chat and task updates.
+TeamFlow solves this with a one-time secondary socket on the same port 3000: \code{CONN\_MAIN}
+only mints a 60~s ticket, while the secondary socket streams chunks and closes immediately.}
 
-\subsection{Environment and Method}
-All final verification ran on Ubuntu~26.04 LTS under WSL~2 (GCC~15.2.0, SQLite~3.46.1,
-OpenSSL~3.5.5, Python~3, Node.js~v22.23.5). Three complementary methods were applied:
+\subsection{Expiring Transfer Tokens and Safe Revocation (\texttt{server/h\_file.c})}
+Authorization stays strictly on the authenticated \code{CONN\_MAIN}: the server verifies
+project membership and mints a random 32-hex (128-bit) token stored in RAM with a 60~s TTL
+(\code{-T}) linked to \code{owner\_conn\_id}. The client opens a fresh TCP/TLS connection to
+port 3000 and presents the ticket via \code{BIND\_TRANSFER} or \code{BIND\_DOWNLOAD}, switching
+that socket's role without logging in again. If the user calls \code{LOGOUT} or
+\code{CONN\_MAIN} drops, \code{file\_revoke\_session()} immediately invalidates all pending
+tickets (\code{TRANSFER\_EXPIRED}); if an upload socket disconnects mid-transfer, the server
+unlinks the temporary \code{.part} file so zero partial garbage remains on disk.
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    actor/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, minimum width=2.7cm,
+                  minimum height=0.58cm, font=\sffamily\bfseries\scriptsize},
+    arr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
+    rarr/.style={-{Stealth[length=1.9mm]}, draw=boxstroke, dashed, line width=0.75pt},
+    lbl/.style={above, fill=white, inner sep=1.5pt}
+  ]
+    \node[actor] (m) at (0,0) {Client Main Sock};
+    \node[actor, fill=accentfill] (f) at (5.0,0) {Auxiliary File Sock};
+    \node[actor] (s) at (11.8,0) {TeamFlow Server};
+    \node[actor] (p) at (16.0,0) {Project Peers};
+
+    \foreach \x in {0,5.0,11.8,16.0} {\draw[draw=codeborder, line width=0.8pt] (\x,-0.32) -- (\x,-7.85);}
+
+    \node[fill=boxfill, draw=codeborder, font=\sffamily\bfseries\scriptsize, inner sep=3pt] at (8.0,-0.75) {Upload Flow (4 Steps: Main Ticket $\rightarrow$ Client Pushes Chunks)};
+    \draw[arr]  (0,-1.45)  -- node[lbl]{1. \code{UPLOAD\_FILE} (\code{task\_id, name, size $\le$ 10 MiB}) $\leftrightarrow$ 60~s \code{transfer\_token}} (11.8,-1.45);
+    \draw[arr]  (5.0,-2.1) -- node[lbl]{2. \code{BIND\_TRANSFER} (open \code{tmp\_*.part} + SHA-256) $\leftrightarrow$ \code{RES OK}} (11.8,-2.1);
+    \draw[arr]  (5.0,-2.75) -- node[lbl]{3. \code{FILE\_CHUNK} $\times N$ ($\le 32$~KiB Base64, ordered \code{index}) $\leftrightarrow$ \code{RES OK}} (11.8,-2.75);
+    \draw[arr, dotted] (0,-3.4) -- node[lbl]{Interactive \code{SEND\_CHAT} / \code{GET\_TASKS} runs concurrently ($< 1$~s)} (11.8,-3.4);
+    \draw[arr]  (5.0,-4.05) -- node[lbl]{4. \code{FINISH\_UPLOAD} $\rightarrow$ atomic \code{rename()} \code{storage/file\_*.bin} + DB \code{COMMIT}} (11.8,-4.05);
+    \draw[rarr] (11.8,-4.65) -- node[lbl]{\code{RES OK} (\code{file\_id, sha256}) $\rightarrow$ close aux socket} (5.0,-4.65);
+    \draw[arr]  (11.8,-5.15) -- node[lbl]{\code{EVENT FILE\_ATTACHED}} (16.0,-5.15);
+
+    \node[fill=boxfill, draw=codeborder, font=\sffamily\bfseries\scriptsize, inner sep=3pt] at (8.0,-5.8) {Download Flow (5 Steps: Main Ticket $\rightarrow$ Server Streams Unicast EVENTs)};
+    \draw[arr]  (0,-6.45)  -- node[lbl]{1. \code{DOWNLOAD\_FILE} (\code{file\_id}) $\leftrightarrow$ single-use \code{token, name, size, hash}} (11.8,-6.45);
+    \draw[arr]  (5.0,-7.05) -- node[lbl]{2--3. \code{BIND\_DOWNLOAD} + \code{READ\_FILE} (recheck DB ~0.1~ms, unlock) $\rightarrow$ 1 \code{RES OK}} (11.8,-7.05);
+    \draw[rarr] (11.8,-7.65) -- node[lbl]{4--5. Unicast \code{EVENT FILE\_CHUNK} $\times N$ $\rightarrow$ \code{DOWNLOAD\_COMPLETE} (verify SHA-256)} (5.0,-7.65);
+  \end{tikzpicture}}
+  \caption{Separate-socket upload and download sequence (\code{server/h\_file.c}). Main-socket
+  collaboration remains completely unblocked during 10~MiB transfers.}
+  \label{fig:file-seq}
+\end{figure}
+
+\subsection{Four-Step Upload and Five-Step Download Flows}
+Figure~\ref{fig:file-seq} highlights the asymmetry between upload and download:
 \begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Automated end-to-end suite (\code{make test}):} 14 self-contained suites
-        totalling \textbf{239 checks}. Each suite launches a fresh server on a unique port with
-        an isolated database, storage directory, and log file, driving both raw sockets and the
-        compiled C11 CLI client and Python bridge.
-  \item \textbf{Strict compilation and sanitizers:} Every C target compiles with \textbf{0
-        warnings} under \code{-std=c11 -Wall -Wextra -O2 -g}; the integrated codebase was also
-        verified under AddressSanitizer and UndefinedBehaviorSanitizer with 0 memory/UB errors.
-  \item \textbf{Two-machine live demo rehearsal:} Rehearsed across laptops over a phone hotspot
-        (bypassing campus Wi-Fi client isolation) and documented step-by-step in
-        \code{docs/demo/DEMO-SCRIPT.md}.
+  \item \textbf{Upload (client-driven chunks):} (1)~\code{UPLOAD\_FILE} checks membership and
+        size $\le 10$~MiB, minting \code{upload\_id} + \code{transfer\_token};
+        (2)~\code{BIND\_TRANSFER} opens \code{storage/tmp\_*.part} and a streaming OpenSSL
+        SHA-256 context; (3)~\code{FILE\_CHUNK} writes ordered ($\le 32$~KiB raw) Base64 chunks
+        directly to disk and SHA-256 without buffering the file in RAM;
+        (4)~\code{FINISH\_UPLOAD} verifies exact byte count, atomically renames to a
+        server-generated path (\code{storage/file\_<id>\_<rand>.bin}, blocking \code{../}),
+        commits the \code{files} row, returns \code{\{file\_id, hash\}}, and broadcasts
+        \code{EVENT FILE\_ATTACHED}.
+  \item \textbf{Download (server-driven stream):} (1)~\code{DOWNLOAD\_FILE} issues a
+        single-use token plus original \code{name}, \code{size}, and \code{hash};
+        (2)~\code{BIND\_DOWNLOAD} locks the auxiliary socket to \code{CONN\_DOWNLOAD};
+        (3)~\code{READ\_FILE} briefly holds \code{db\_lock} ($\approx 0.1$~ms) to re-verify
+        file existence and membership, then releases \code{db\_lock} \emph{before} disk I/O;
+        (4)~the server sends one \code{RES OK} (obeying the 1~\code{REQ} = 1~\code{RES} rule)
+        and streams unicast \code{EVENT FILE\_CHUNK} frames; (5)~the stream ends with
+        \code{EVENT DOWNLOAD\_COMPLETE} (or \code{TRANSFER\_FAILED} if revoked). The client
+        verifies SHA-256 against the expected digest before saving and closing the socket.
 \end{itemize}
 
-\subsection{Functional Testing}
-Table~\ref{tab:traceability} maps every TeamFlow requirement area to its automated test suite,
-number of assertions, and observed outcomes. Every check passed (\textbf{239 / 239 PASS}).
+% =============================================================================
+\FloatBarrier
+\section{Group Video Calls and WebRTC Signaling}
+% =============================================================================
+\bigpicture{Video calling separates cleanly into two independent paths: the TeamFlow C11 server
+acts strictly as room manager and handshake courier over \code{CONN\_MAIN}, while live camera
+and microphone media travel over WebRTC (DTLS-SRTP over UDP), never passing through the C
+server.}
+
+\subsection{Room State in Database vs.\ RAM (\texttt{server/h\_call.c})}
+\code{call\_sessions} in SQLite records only durable room status (\code{ACTIVE} or
+\code{ENDED}, enforcing at most one active call per project). Live participants reside in RAM
+(\code{calls[64]} $\rightarrow$ \code{parts[32]}), binding each participant's \code{Conn*} to a
+unique peer identifier \code{pc\_id} (\code{pc-1-1}, \code{pc-1-2}, \ldots) for exact routing
+and instant disconnect cleanup. The lifecycle flows through \code{CREATE\_CALL}
+(\code{CALL\_STARTED}) $\rightarrow$ \code{JOIN\_CALL} (\code{PARTICIPANT\_JOINED})
+$\rightarrow$ \code{GET\_ACTIVE\_CALL} $\rightarrow$ \code{LEAVE\_CALL} (or abrupt tab
+close/\code{LOGOUT}, where \code{call\_on\_conn\_leave()} auto-removes the peer and pushes
+\code{PARTICIPANT\_LEFT}) $\rightarrow$ owner-only \code{END\_CALL} (\code{CALL\_ENDED}).
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    box/.style={draw=boxstroke, fill=boxfill, rounded corners=3pt, line width=0.75pt,
+                align=center, inner sep=5.5pt, minimum width=2.9cm},
+    arr/.style={{Stealth[length=1.9mm]}-{Stealth[length=1.9mm]}, draw=boxstroke, line width=0.75pt},
+    med/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, draw=linkblue, line width=1.05pt},
+    lbl/.style={font=\sffamily\scriptsize, align=center}
+  ]
+    % Row 1: Control / Signaling plane (relative spacing guarantees zero overlap)
+    \node[box] (pa) {\textbf{Peer A (Alice)}\\\code{pc-1-1}\\Webcam / Mic};
+    \node[box, fill=accentfill, right=2.9cm of pa] (srv) {\textbf{TeamFlow Server C (\code{CONN\_MAIN})}\\\code{h\_call.c}: Room State + Stateless Relay\\\code{RTC\_DESCRIPTION} ($\le 256$~KiB) \& \code{ICE\_CANDIDATE}};
+    \node[box, right=2.9cm of srv] (pb) {\textbf{Peer B (Bob)}\\\code{pc-1-2}\\Webcam / Mic};
+
+    \draw[arr] (pa.east) -- node[lbl, above]{TCP/TLS Signaling\\(\code{target\_pc\_id})} (srv.west);
+    \draw[arr] (srv.east) -- node[lbl, above]{Relayed \code{EVENT}\\(SDP / ICE)} (pb.west);
+
+    % Row 2: Optional Janus SFU directly under Server C (compact width leaves wide media corridors)
+    \node[box, fill=softamber, dashed, below=1.05cm of srv, text width=6.0cm] (sfu) {%
+      \textbf{Mode 2: Janus VideoRoom SFU (\code{-S}, Opt.)}\\
+      Each peer uploads once $\rightarrow$ SFU forwards;\\
+      server calls \code{req\_abort()} before HTTP};
+
+    % Row 3: Default P2P Mesh directly underneath
+    \node[box, fill=softgreen, below=0.55cm of sfu, text width=6.0cm] (p2p) {%
+      \textbf{Mode 1: P2P Mesh (Default)}\\
+      Direct WebRTC DTLS-SRTP / UDP\\
+      Zero extra servers (ideal for 2--4 peers)};
+
+    % Control plane -> SFU HTTP API
+    \draw[arr, dashed] (srv.south) -- node[lbl, right, xshift=3pt]{HTTP API (\code{sfu.c}, opt.)} (sfu.north);
+
+    % Media plane paths (clean orthogonal channels on left & right, zero crossings)
+    \draw[med, dashed] ([xshift=6pt]pa.south) |- node[lbl, pos=0.75, above]{UDP (if \code{-S})} (sfu.west);
+    \draw[med, dashed] (sfu.east) -| node[lbl, pos=0.25, above]{UDP (if \code{-S})} ([xshift=-6pt]pb.south);
+
+    \draw[med] ([xshift=-6pt]pa.south) |- node[lbl, pos=0.75, below]{Direct WebRTC / UDP} (p2p.west);
+    \draw[med] (p2p.east) -| node[lbl, pos=0.25, below]{Direct WebRTC / UDP} ([xshift=6pt]pb.south);
+  \end{tikzpicture}}
+  \caption{Separation of TCP/TLS signaling plane (Server C) and WebRTC/UDP media plane (P2P
+  mesh by default or optional Janus SFU).}
+  \label{fig:webrtc}
+\end{figure}
+
+\subsection{Signaling Relay, Two Media Modes, and Why WebRTC over UDP}
+Because peers behind Wi-Fi routers cannot discover each other's public ports or codecs on their
+own, each pair uses the C server as a stateless courier routing two messages by
+\code{target\_pc\_id}: \code{RTC\_DESCRIPTION} (SDP Offer/Answer, the sole frame allowed up to
+256~KiB) and \code{ICE\_CANDIDATE} (STUN-discovered network candidates plus \code{null}
+end-of-candidates). Figure~\ref{fig:webrtc} shows both supported media modes:
+\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
+  \item \textbf{Mode 1 --- P2P Mesh (default):} Peers connect directly over WebRTC UDP once
+        signaling finishes; lightweight for 2--4 participants with zero extra infrastructure.
+  \item \textbf{Mode 2 --- Janus SFU (optional, \code{-S} + \code{server/sfu.c}):} Each user
+        uploads one video stream to a Janus VideoRoom container, which forwards packets without
+        re-encoding. The server explicitly invokes \code{req\_abort()} to release
+        \code{db\_lock} before calling Janus over HTTP, rolling back with
+        \code{SFU\_UNAVAILABLE} if unreachable.
+  \item \textbf{UDP vs.\ WebRTC~\cite{rfc8825}:} Raw UDP provides low-latency delivery without
+        head-of-line retransmission stalls, while WebRTC layers three essentials on top of UDP:
+        NAT traversal (ICE/STUN), mandatory end-to-end transport encryption (DTLS-SRTP), and
+        browser-native capture, compression, echo cancellation, and jitter control.
+\end{itemize}
+
+% =============================================================================
+\FloatBarrier
+\section{C11 Terminal Client, WebSocket Bridge, and React Web UI}
+% =============================================================================
+\bigpicture{TeamFlow supports two distinct clients speaking the exact same protocol: a 4-thread
+C11 terminal client connecting directly to port 3000, and a Jira-inspired React web workspace
+connecting through a zero-dependency Python WebSocket bridge. Both stay synchronized purely via
+Server Push (\code{RES} + \code{EVENT}), with no polling.}
+
+\begin{figure}[htbp]
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    box/.style={draw=boxstroke, fill=white, rounded corners=2pt, line width=0.7pt,
+                align=center, inner sep=5.5pt},
+    grp/.style={draw=boxstroke, dashed, rounded corners=3pt, line width=0.75pt},
+    arr/.style={{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.75pt},
+    med/.style={{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, draw=linkblue, line width=1pt}
+  ]
+    % Bottom row left-to-right (strict relative positioning: zero overlaps)
+    \node[box, fill=boxfill] (ui) {%
+      \textbf{React UI (\code{components/})}\\
+      Jira Sprints, TaskDrawer,\\
+      Gantt, Chat/DM, Call, Log};
+
+    \node[box, fill=white, right=0.65cm of ui] (lib) {%
+      \textbf{Network (\code{web/src/lib/})}\\
+      \code{teamflowClient.js} (\code{/ws})\\
+      \code{fileTransfer.js}, \code{webrtcManager.js}};
+
+    \begin{pgfonlayer}{background}
+      \node[grp, fit=(ui)(lib), inner sep=7pt,
+            label={[font=\sffamily\bfseries\scriptsize]above:Browser Tab (Each Tab = 1 Independent Client)}] (web) {};
+    \end{pgfonlayer}
+
+    \node[box, fill=accentfill, right=1.65cm of lib, minimum height=1.55cm] (br) {%
+      \textbf{Python~3 Bridge}\\
+      \code{call\_bridge.py}\\
+      HTTP :8080 (\code{web/dist})\\
+      1 WS $\leftrightarrow$ 1 TCP/TLS};
+
+    % Top row: C11 Terminal Client spanning cleanly over web + bridge
+    \node[box, fill=boxfill, anchor=south west] (cli) at ($(web.north west)+(0,0.85cm)$) {%
+      \textbf{C11 Terminal Client (\code{client/}) --- 4 Concurrent Threads}\\
+      Main (\code{cli.c}, \code{PendingReq}) \textbar{} Recv (\code{poll()}+\code{tls\_pending()}, ASCII Gantt)\\
+      Liveness (\code{PING} 30s/90s, Backoff, Catch-up) \textbar{} File Workers (\code{transfer.c})};
+
+    % Right column: TeamFlow C Server spanning both rows
+    \path let \p1=(cli.north), \p2=(web.south), \p3=(br.east) in
+      node[box, fill=softgreen, minimum width=3.1cm, minimum height=\y1-\y2,
+           anchor=west] (srv) at (\x3+1.75cm, {0.5*(\y1+\y2)}) {%
+        \textbf{TeamFlow Server}\\
+        \code{server/server}\\
+        Port 3000 (TCP/TLS)\\[5pt]
+        Main Socket\\(\code{CONN\_MAIN})\\[5pt]
+        Aux File Socket\\(\code{CONN\_UPLOAD/DL})};
+
+    % Command & data arrows
+    \draw[arr] (cli.east) -- node[above, fill=white, inner sep=1.5pt]{Main + File TCP/TLS} (srv.west |- cli.east);
+    \draw[arr] (ui.east) -- (lib.west);
+    \draw[arr] (lib.east) -- node[above, fill=white, inner sep=1.5pt]{WS / WSS} (br.west);
+    \draw[arr] (br.east) -- node[above, fill=white, inner sep=1.5pt]{TCP / TLS} (srv.west |- br.east);
+
+    % Direct UDP media channel below
+    \draw[med, dashed] (web.south) -- ++(0,-0.48cm) --
+      node[below, font=\sffamily\scriptsize]{Camera \& Mic Media: Tab $\longleftrightarrow$ Tab directly via WebRTC / UDP (bypasses bridge \& Server C)}
+      ($(srv.south east)+(0,-0.48cm)$);
+  \end{tikzpicture}}
+  \caption{Dual-client architecture: 4-thread C11 CLI client and browser React SPA via
+  \code{call\_bridge.py}, illustrating the TCP command path vs.\ direct UDP media path.}
+  \label{fig:clients}
+\end{figure}
+
+\subsection{Four-Thread C11 Terminal Client (\texttt{client/})}
+To keep keyboard input responsive while receiving real-time pushes and transferring files, the
+native client runs four cooperating threads (Figure~\ref{fig:clients}, top):
+\begin{enumerate}[leftmargin=1.8em,itemsep=1pt]
+  \item \textbf{Main CLI thread (\code{main.c}, \code{cli.c}):} Parses commands, assigns
+        increasing \code{id}s, and registers outstanding calls in a \code{PendingReq} table.
+  \item \textbf{Receive thread (\code{conn.c}, \code{render.c}):} Uses
+        \code{poll()} + \code{tls\_pending()} to dispatch \code{RES} replies by \code{id} and
+        render live \code{EVENT}s (automatically redrawing the ASCII Gantt chart in
+        \code{gantt.c} whenever \code{TASK\_UPDATED} arrives).
+  \item \textbf{Liveness \& auto-reconnect (\code{ping\_thread}, \code{reconnect\_loop}):}
+        Sends \code{PING} after 30~s idle; if silent for 90~s or disconnected, backs off
+        exponentially (200~ms $\rightarrow$ 5~s), auto-runs \code{LOGIN}, replays queued
+        offline mutations, and catches up via \code{LIST\_PROJECTS}, \code{GET\_TASKS}, and
+        \code{GET\_CHAT\_HISTORY}/\code{GET\_DM\_HISTORY} with tracked \code{after\_message\_id}.
+  \item \textbf{Background file threads (\code{transfer.c}):} Spawn per upload/download on a
+        dedicated auxiliary TCP/TLS socket to port 3000 so typing never freezes.
+\end{enumerate}
+
+\subsection{WebSocket Bridge (\texttt{tools/call\_bridge.py}) and WS vs.\ TCP vs.\ UDP}
+Web browsers are sandboxed from opening raw TCP sockets; they expose HTTP/HTTPS and
+\textbf{WebSocket (WS/WSS)}~\cite{rfc6455}---an application-layer framing protocol over TCP
+bootstrapped by an HTTP Upgrade handshake. Written solely with Python~3's standard library (zero
+\code{pip} dependencies), \code{call\_bridge.py} performs two tasks: serving the compiled React
+UI on port \code{8080} (\code{web/dist/}) and translating \code{/ws} strictly \textbf{1-to-1}:
+each browser WebSocket opens one dedicated TCP/TLS socket to port \code{3000}, preserving the
+exact 4-byte+JSON framing and separate file-socket architecture so the C server cannot even
+tell whether a peer is a terminal or a browser. On the web, \textbf{commands and data} flow
+over TCP (\code{Tab} $\xrightarrow{\text{WS}}$ \code{bridge} $\xrightarrow{\text{TCP/TLS}}$
+\code{Server C}), whereas \textbf{video/audio media} flows directly between tabs over
+\textbf{WebRTC/UDP}, bypassing both the bridge and the C server.
+
+\subsection{Two-Layer React Web Client (\texttt{web/src/})}
+The React SPA separates transport logic from presentation into two clean layers:
+\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
+  \item \textbf{Network layer (\code{web/src/lib/}):} \code{teamflowClient.js} manages the main
+        \code{/ws} connection (Promise correlation by \code{id}, idle \code{PING}, auto
+        re-\code{LOGIN} + resync, unaltered M1/M2 wire logs); \code{fileTransfer.js} +
+        \code{sha256.js} open a separate \code{/ws} socket per upload/download; and
+        \code{webrtcManager.js} manages glare-free mesh \code{RTCPeerConnection}s (deterministic
+        tie-break \code{localPcId > remotePcId}, plus a \emph{Synthetic Test Camera} for
+        single-laptop two-tab demos).
+  \item \textbf{UI layer (\code{App.jsx}, \code{components/}):} Holds reactive workspace state
+        synchronized solely from \code{RES} and \code{EVENT} frames across Jira Sprint/Board,
+        \code{TaskDrawer} (files + comments), Gantt, Group Chat, 1-to-1 DM, Video Calls, and
+        the live \code{ProtocolLogDrawer}.
+\end{itemize}
+
+% =============================================================================
+\FloatBarrier
+\section{Verification, Evaluation, and Conclusion}
+% =============================================================================
+
+\subsection{Automated Test Suite and Live Server Trace}
+All binaries build with \textbf{0 warnings} under \code{-std=c11 -Wall -Wextra -O2 -g} on
+Ubuntu~26.04 WSL~2 (GCC~15.2.0, SQLite~3.46.1, OpenSSL~3.5.5, Python~3; previously verified
+under ASan/UBSan with 0 errors). Running \code{make test} executes \textbf{14 self-contained
+suites (239 / 239 checks PASS)}, summarized by layer in Table~\ref{tab:tests}.
 
 \begin{table}[htbp]
   \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{3.95cm}cY L{1.2cm}@{}}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.08}
+  \begin{tabularx}{\textwidth}{@{}L{4.0cm}cY L{1.15cm}@{}}
     \toprule
-    \textbf{Test suite} & \textbf{Checks} & \textbf{Requirements \& edge cases verified} & \textbf{Status} \\
+    \textbf{Layer / Suites} & \textbf{Checks} & \textbf{Key scenarios verified} & \textbf{Result} \\
     \midrule
-    \code{test\_schema.sh}       & 12 & SQLite FKs/CHECKs: non-member assignee, \code{start > due}, bad status, duplicate membership/user, $>10$~MiB file, self-DM. & Pass \\
-    \code{test\_frame}           & 15 & Split header/body, coalesced frames, 1-byte feed, $N=0$ / $256$~KiB+1 rejection, byte-identical \code{[RECV]} print. & Pass \\
-    \code{test\_net.sh}          & 23 & \code{PING}, wire-byte equality, keep vs.\ close errors, 2000-frame flood ($<0.5$~s isolation), \code{kill -9} cleanup, \code{BUSY}. & Pass \\
-    \code{test\_m2.sh}           & 50 & Auth/PBKDF2/log redaction, projects/invites/events, tasks, \code{VERSION\_CONFLICT}, impossible date, CLI workflow. & Pass \\
-    \code{test\_m3\_chat.sh}     & 11 & 3-member group chat push, \code{after\_message\_id}, outsider isolation, CLI dedup. & Pass \\
-    \code{test\_m3\_comments.sh} &  9 & Task comments, \code{COMMENT\_ADDED} push, missing task \code{NOT\_FOUND}, ACL, CLI dedup. & Pass \\
-    \code{test\_m3\_dm.sh}       & 11 & 2-way 1-to-1 DM, \code{after\_message\_id}, self-DM/unknown user, 3rd-party zero-leak privacy. & Pass \\
-    \code{test\_m3\_gantt.sh}    &  4 & ASCII Gantt date span \& status bars, live auto-refresh on \code{TASK\_UPDATED}, \code{gantt off}. & Pass \\
-    \code{test\_m3\_file.sh}     & 23 & 10~MiB \& 0B SHA-256 round-trip, concurrent \code{GET\_TASKS} ($<1$~s), \code{../} defense, bad chunk/size, \code{CANCEL}, \code{LOGOUT} revoke, \code{-T 1} expiry. & Pass \\
-    \code{test\_m4\_calls.sh}    & 19 & Call lifecycle, $>64$~KiB SDP relay, ICE obj/\code{null}, \code{INVALID\_SIGNAL}, disconnect auto-leave, mock Janus SFU \& \code{SFU\_UNAVAILABLE}. & Pass \\
-    \code{test\_m4\_bridge.sh}   & 19 & React SPA serving, username invite, 5-stage \code{COMPLETE\_SPRINT} carry-over, WS separate-socket files + \code{GET\_TASK.files[]}, SDP/ICE, redacted log, WSS$\rightarrow$TLS. & Pass \\
-    \code{test\_m4\_tls.sh}      &  6 & \code{openssl s\_client}, TLS auth/chat + 1~MiB TLS file socket, wire capture 0 plaintext, bad CA reject, 5-frame \code{SSL\_pending()}. & Pass \\
-    \code{test\_m4\_reconnect.sh}&  5 & Server kill+restart auto-reconnect, re-\code{LOGIN}, queued retry, \code{after\_message\_id} catch-up, silent-server \code{PING} timeout. & Pass \\
-    \code{test\_acl.sh}          & 32 & All 32 protected guest actions (\code{NOT\_LOGGED\_IN}), outsider sweep (0 leaks, 0 \code{EVENT}s), non-owner \code{INVITE\_MEMBER} \& \code{END\_CALL}. & Pass \\
+    DB \& Framing (\code{test\_schema}, \code{test\_frame}, \code{test\_net}) & 50 &
+      All SQLite FKs/CHECKs; 1-byte split \& coalesced frames; $N=0$/$>256$~KiB reject; 2{,}000-frame flood ($<0.5$~s isolation); \code{kill -9} cleanup; queue-full \code{BUSY}. & Pass \\
+    Core Workflow \& Messaging (\code{test\_m2}, \code{chat}, \code{comments}, \code{dm}, \code{gantt}) & 85 &
+      PBKDF2 + redacted \code{server.log}; projects/invites; \code{VERSION\_CONFLICT}; 3-member chat, comments, private 1-to-1 DM isolation; live ASCII Gantt refresh. & Pass \\
+    Dedicated File Socket (\code{test\_m3\_file}) & 23 &
+      10~MiB \& 0~B SHA-256 round-trip; concurrent \code{GET\_TASKS} ($<1$~s); \code{../} defense; bad chunk/size; \code{CANCEL}; \code{LOGOUT} revoke \& \code{-T 1} expiry. & Pass \\
+    WebRTC, Bridge \& Sprints (\code{test\_m4\_calls}, \code{test\_m4\_bridge}) & 38 &
+      Call lifecycle, $>64$~KiB SDP + ICE/\code{null} via \code{target\_pc\_id}; disconnect auto-leave; mock Janus SFU \& \code{SFU\_UNAVAILABLE}; React SPA, username invite, 5-stage \code{COMPLETE\_SPRINT}, WS file socket, WSS$\rightarrow$TLS. & Pass \\
+    TLS, Reconnect \& ACL (\code{test\_m4\_tls}, \code{reconnect}, \code{acl}) & 43 &
+      \code{openssl s\_client}, 0 plaintext wire capture, 5-frame \code{SSL\_pending()}; kill+restart auto-reconnect + \code{after\_message\_id} catch-up + \code{PING} timeout; 32-action guest/outsider/non-owner ACL sweep (0 leaks, 0 \code{EVENT}s). & Pass \\
     \midrule
-    \textbf{Total (\code{make test})} & \textbf{239} & \textbf{All 14 suites pass; 0 compiler warnings} & \textbf{Pass} \\
+    \textbf{Total (\code{make test})} & \textbf{239} & \textbf{14 / 14 suites passing, 0 compiler warnings} & \textbf{Pass} \\
     \bottomrule
   \end{tabularx}
-  \caption{Requirements traceability matrix across all 14 automated test suites.}
-  \label{tab:traceability}
+  \caption{Verification summary across all 14 automated end-to-end test suites.}
+  \label{tab:tests}
 \end{table}
 
-\subsection{Network, Framing, and Security Testing}
-\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Fragmentation and coalescing:} \code{test\_frame} and \code{test\_net.sh} feed
-        frames 1~byte at a time (\code{!split}) and concatenate two frames in one \code{send()}
-        (\code{!pair}); every frame is decoded in exact order and printed byte-identically on
-        both peers.
-  \item \textbf{Error boundaries:} \code{UNKNOWN\_TYPE} and \code{INVALID\_REQUEST} leave the
-        socket open for subsequent requests, whereas malformed JSON, invalid UTF-8, $N=0$,
-        $N>256$~KiB, and a $>64$~KiB \code{PING} emit \code{EVENT PROTOCOL\_ERROR} and close
-        the connection immediately.
-  \item \textbf{TLS~1.2+ confidentiality:} \code{test\_m4\_tls.sh} verifies \code{openssl s\_client},
-        intercepts all TCP bytes through a logging proxy during login, chat, and a 1~MiB file
-        upload (confirming zero plaintext JSON or credentials on the wire), rejects an
-        untrusted CA, and sends 5 pipelined frames in one TLS record to verify
-        \code{SSL\_pending()}.
-  \item \textbf{Tenant access control:} \code{test\_acl.sh} sweeps all 32 protected actions as
-        a guest (\code{NOT\_LOGGED\_IN}), replays 26 project/upload/invite actions as outsider
-        Carol (confirming \code{PERMISSION\_DENIED}/\code{NOT\_FOUND}, zero leaked projects or
-        DMs, and zero leaked \code{EVENT}s), and confirms non-owner Bob is denied
-        \code{INVITE\_MEMBER} and \code{END\_CALL}.
-\end{itemize}
+Listing~\ref{lst:trace} shows an authentic millisecond-timestamped excerpt from
+\code{server.log} demonstrating password redaction, commit-before-notify \code{TASK\_CREATED}
+and \code{TASK\_UPDATED} pushes, and optimistic \code{VERSION\_CONFLICT} rejection:
 
-\subsection{Concurrency and Data Consistency Testing}
-\label{sec:test-conc}
-Listing~\ref{lst:trace} shows an authentic excerpt from \code{server.log} captured during our
-verification run on 29~December~2026: passwords are redacted to \code{"***"} while preserving
-wire length, Bob's update from version~1 to~2 commits and pushes \code{TASK\_UPDATED} to Alice,
-and Alice's stale version~1 write is rejected cleanly with \code{VERSION\_CONFLICT}.
-
-\begin{lstlisting}[style=wire,float=htbp,caption={Real \code{server.log} trace of PBKDF2 login redaction, task push, and optimistic \code{VERSION\_CONFLICT} (29~December~2026).},label=lst:trace]
+\begin{lstlisting}[style=wire,caption={Real \code{server.log} trace showing redacted login, live pushes, and \code{VERSION\_CONFLICT}.},label=lst:trace]
 2026-12-29T06:54:27.653Z RECV conn#1 len=88 {"kind":"REQ","id":2,"type":"LOGIN","data":{"username":"alice","password":"***"}}
 2026-12-29T06:54:27.675Z SEND conn#1 len=75 {"kind":"RES","id":2,"status":"OK","data":{"user_id":1,"username":"alice"}}
-...
 2026-12-29T06:54:27.765Z RECV conn#1 len=156 {"kind":"REQ","id":5,"type":"CREATE_TASK","data":{"project_id":1,"title":"Implement TLS","assignee_id":2,"start_date":"2026-12-27","due_date":"2026-12-30"}}
 2026-12-29T06:54:27.766Z SEND conn#1 len=68 {"kind":"RES","id":5,"status":"OK","data":{"task_id":1,"version":1}}
 2026-12-29T06:54:27.766Z SEND conn#2 len=291 {"kind":"EVENT","type":"TASK_CREATED","data":{"project_id":1,"task":{"task_id":1,...,"status":"NOT_STARTED","version":1,"sprint_num":1}}}
@@ -1272,98 +945,52 @@ and Alice's stale version~1 write is rejected cleanly with \code{VERSION\_CONFLI
 2026-12-29T06:54:27.767Z SEND conn#1 len=125 {"kind":"RES","id":6,"status":"ERROR","error":{"code":"VERSION_CONFLICT","message":"task is at version 2, not 1; reload it"}}
 \end{lstlisting}
 
-Additional concurrency benchmarks verified automatically:
-\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Flood isolation:} While client~A floods 2{,}000 back-to-back \code{PING}
-        frames, client~B receives its reply in \textbf{$< 0.5$~s} and client~A receives all
-        2{,}000 replies (\code{test\_net.sh}).
-  \item \textbf{Backpressure (\code{BUSY}):} Running the server with \code{-w 1 -q 1 -d 300}
-        and sending 4 simultaneous \code{PING} requests yields exactly 2 \code{OK} and 2
-        \code{BUSY} responses with zero dropped connections.
-  \item \textbf{Non-blocking 10~MiB upload:} While Alice uploads a 10~MiB random binary file on
-        a separate file socket (320 chunks, byte-identical SHA-256), Bob's \code{GET\_TASKS}
-        completes in \textbf{$< 1$~s} (\code{test\_m3\_file.sh}).
-\end{itemize}
+\subsection{Conclusion, Limitations, and Quick Start}
+TeamFlow demonstrates how clean layering turns raw POSIX sockets into a full collaborative
+application (8{,}195 lines of custom C11 + 493 lines Python bridge + React SPA, 239/239 checks
+passing). The key lesson was separating transport framing, concurrency scheduling
+(\code{select()} + worker pool + auxiliary file sockets), and state consistency (SQLite
+transactions + \code{expected\_version} + commit-before-notify) into clear, testable boundaries.
 
-\subsection{Reliability, Reconnect, and WebRTC Testing}
-\begin{itemize}[leftmargin=1.6em,itemsep=1pt]
-  \item \textbf{Crash recovery and auto-reconnect:} Killing and restarting the server preserves
-        all SQLite state. In \code{test\_m4\_reconnect.sh}, the running CLI client detects EOF,
-        reconnects with exponential backoff, re-\code{LOGIN}s automatically, retries queued
-        offline mutations, and catches up missed messages via \code{after\_message\_id}. With
-        \code{-i 1 -t 3}, a silent black-hole server triggers a liveness timeout and reconnect.
-  \item \textbf{Abrupt disconnect cleanup:} Killing a client (\code{kill -9}) immediately frees
-        its slot (\code{active=0}), revokes pending file tokens (\code{TRANSFER\_EXPIRED}),
-        deletes unfinished \code{.part} files, and pushes \code{PARTICIPANT\_LEFT} to active
-        call peers.
-  \item \textbf{WebRTC signaling and SFU rollback:} \code{test\_m4\_calls.sh} and
-        \code{test\_m4\_bridge.sh} verify $>64$~KiB SDP offers routed via \code{target\_pc\_id},
-        trickle-ICE + \code{null} end-of-candidates relay, HTTP Janus room create/destroy, and
-        clean rollback with \code{SFU\_UNAVAILABLE} when the SFU is unreachable.
-\end{itemize}
+\textbf{Limitations \& Future Work.} (1)~Campus Wi-Fi blocks laptop-to-laptop traffic (use a
+phone hotspot or single-machine multi-tab demo); (2)~M3--M5 should be re-run on macOS before
+grading; (3)~adding a coturn TURN relay with Janus SFU, resumable non-zero \code{READ\_FILE}
+offsets, per-project quotas (\code{QUOTA\_EXCEEDED}), and SQLite WAL mode are natural next
+steps.
+
+\begin{lstlisting}[style=wire,caption={Quick build and launch commands (full route in \code{docs/demo/DEMO-SCRIPT.md}).}]
+make && make test                                      # build C11 targets & run 239 checks
+./server/server -p 3000 -C cert.pem -K key.pem         # start server (omit -C/-K for TCP)
+./client/client --tls --ca cert.pem 127.0.0.1 3000     # native C11 terminal client
+make web && python3 tools/call_bridge.py --http-port 8080 --server-port 3000  # React Web UI
+\end{lstlisting}
 
 % =============================================================================
 \FloatBarrier
-\section{Conclusion and Future Work}
-% =============================================================================
-
-TeamFlow delivers a complete, verified C11 client--server project collaboration system spanning
-all milestones M0--M5: 39 protocol requests, 20 real-time push events, 22 error codes, 11
-SQLite tables, TLS~1.2+ across main and dedicated file sockets, optimistic task versioning,
-5-stage sprint carry-over, exponential-backoff reconnect catch-up, WebRTC video call signaling,
-and both a modular CLI client and a Jira-inspired React web workspace---all passing
-\textbf{239 / 239 automated checks} with \textbf{0 compiler warnings}. The central networking
-lesson was that transport reliability, concurrency scheduling, and state consistency are
-distinct layers: TCP delivers bytes in order, \code{select()} + \code{SSL\_pending()} +
-separate file sockets prevent head-of-line stalling, and SQLite transactions +
-\code{expected\_version} + commit-before-notify ensure every collaborator sees consistent state.
-
-\textbf{Limitations.} (1)~Campus Wi-Fi enforces client isolation between laptops, requiring a
-phone hotspot or single-machine multi-tab fallback for live demos. (2)~Milestones M3--M5 were
-verified on Linux (Ubuntu~26.04 WSL~2); a final \code{make clean \&\& make \&\& make test}
-re-run on macOS remains before grading. (3)~A single \code{db\_lock} serializes SQLite write
-transactions, which is ample for team-scale workloads but not designed for thousands of
-writes per second. (4)~Simplifying away the \code{operations} idempotency table means a CLI
-mutation interrupted after server \code{COMMIT} but before \code{RES} reaches the client can
-be re-inserted on retry (though task updates remain protected by \code{expected\_version}).
-(5)~\code{QUOTA\_EXCEEDED} and \code{CALL\_ERROR} are defined in \code{common/protocol.h} as
-reserved extension points, and \code{READ\_FILE} currently supports \code{offset=0} only.
-
-\textbf{Future work,} in order of priority: (1)~run full M3--M5 CI verification on macOS and
-native Linux lab hosts; (2)~add a coturn TURN relay alongside Janus SFU for NAT traversal
-across restrictive university networks; (3)~implement resumable file downloads via non-zero
-\code{READ\_FILE} offsets and per-project storage quotas (\code{QUOTA\_EXCEEDED});
-(4)~adopt SQLite WAL mode with read/write lock separation for higher read throughput.
-
-% =============================================================================
 \section*{Team Contributions}
 \addcontentsline{toc}{section}{Team Contributions}
-Table~\ref{tab:contrib} summarizes the division of work between the two team members across
-implementation, testing, and documentation.
 
 \begin{table}[!htbp]
   \centering
   \footnotesize
-  \renewcommand{\arraystretch}{1.08}
-  \begin{tabularx}{\textwidth}{@{}L{3.2cm}L{6.5cm}Y@{}}
+  \renewcommand{\arraystretch}{1.1}
+  \begin{tabularx}{\textwidth}{@{}L{3.2cm}L{6.4cm}Y@{}}
     \toprule
     \textbf{Member (Student ID)} & \textbf{Design and source code} & \textbf{Testing and documentation} \\
     \midrule
     \vn{Trịnh Hồng Anh} (20235896) &
-      Project skeleton, Makefile, cJSON setup, \code{schema.sql}; server core
-      (\code{net.c}, \code{pool.c}, \code{conn.c}, \code{session.c}, \code{log.c},
-      \code{db.c}, \code{dispatch.c}, \code{password.c}); M2 auth, projects, invitations,
-      and core task handlers; design slides and progress demo deck. &
+      Project skeleton, Makefile, cJSON setup, \code{schema.sql}; server core (\code{net.c},
+      \code{pool.c}, \code{conn.c}, \code{session.c}, \code{log.c}, \code{db.c},
+      \code{dispatch.c}, \code{password.c}); M2 auth, projects, invitations, core tasks. &
       M0--M2 macOS verification; \code{test\_schema.sh}, \code{test\_net.sh},
-      \code{test\_m2.sh}; progress demo deck and live two-machine rehearsal. \\
+      \code{test\_m2.sh}; design slides and progress demo deck. \\
     \midrule
     \vn{Phạm Đức Cường} (20235904) &
-      Wire framing (\code{frame.c}, \code{rawclient}); M3 group chat, comments, 1-to-1 DMs,
-      ASCII Gantt, and separate-socket file transfer; M4 TLS~1.2+, client refactor,
-      auto-reconnect/catch-up, call/WebRTC signaling \& Janus SFU adapter; Python WS bridge
-      (\code{call\_bridge.py}) and React Jira/Sprint Web UI (\code{web/}). &
+      Framing (\code{frame.c}, \code{rawclient}); M3 chat, comments, 1-to-1 DMs, ASCII Gantt,
+      separate-socket files; M4 TLS~1.2+, client refactor, auto-reconnect, calls/WebRTC \&
+      Janus SFU; Python WS bridge (\code{call\_bridge.py}) and React Sprint UI (\code{web/}). &
       All M3, M4, bridge, TLS, reconnect, and ACL test suites (14 suites, 239 checks);
-      final demo script, technical report, and formal LaTeX protocol specification. \\
+      final demo script, report, and companion protocol specification (\code{docs/spec/}). \\
     \bottomrule
   \end{tabularx}
   \caption{Task allocation between the two project members.}
@@ -1371,9 +998,9 @@ implementation, testing, and documentation.
 \end{table}
 
 % =============================================================================
-\FloatBarrier
-{\small\setlength{\itemsep}{2pt}
-\begin{thebibliography}{15}
+\newpage
+{\small\setlength{\itemsep}{3pt}
+\begin{thebibliography}{12}
 \addcontentsline{toc}{section}{References}
 
 \bibitem{it4062notes}
@@ -1389,164 +1016,33 @@ SoICT, HUST. \textit{IT4062 Lecture Slides, Chapter 6: Multi-Thread TCP Server}.
 
 \bibitem{stevens2003}
 W.~Richard Stevens, Bill Fenner, and Andrew~M. Rudoff.
-\textit{UNIX Network Programming, Volume 1: The Sockets Networking API}.
-3rd edition, Addison-Wesley, 2003.
+\textit{UNIX Network Programming, Vol.~1: The Sockets Networking API}. 3rd ed., Addison-Wesley, 2003.
 
 \bibitem{rfc9293}
 Wesley Eddy (ed.). \textit{Transmission Control Protocol (TCP)}. RFC~9293, IETF, 2022.
-\url{https://www.rfc-editor.org/rfc/rfc9293}
 
 \bibitem{rfc8259}
-Tim Bray (ed.). \textit{The JavaScript Object Notation (JSON) Data Interchange Format}.
-RFC~8259, IETF, 2017. \url{https://www.rfc-editor.org/rfc/rfc8259}
+Tim Bray (ed.). \textit{The JavaScript Object Notation (JSON) Data Interchange Format}. RFC~8259, IETF, 2017.
 
 \bibitem{rfc3629}
-Fran\c{c}ois Yergeau. \textit{UTF-8, a transformation format of ISO 10646}.
-RFC~3629, IETF, 2003. \url{https://www.rfc-editor.org/rfc/rfc3629}
-
-\bibitem{posix2024}
-IEEE and The Open Group. \textit{The Open Group Base Specifications Issue 8 (POSIX.1-2024)}.
-\url{https://pubs.opengroup.org/onlinepubs/9799919799/}
+Fran\c{c}ois Yergeau. \textit{UTF-8, a transformation format of ISO 10646}. RFC~3629, IETF, 2003.
 
 \bibitem{rfc8446}
-Eric Rescorla. \textit{The Transport Layer Security (TLS) Protocol Version 1.3}.
-RFC~8446, IETF, 2018. \url{https://www.rfc-editor.org/rfc/rfc8446}
+Eric Rescorla. \textit{The Transport Layer Security (TLS) Protocol Version 1.3}. RFC~8446, IETF, 2018.
 
 \bibitem{rfc8018}
-Kathleen Moriarty (ed.), Burt Kaliski, and Andreas Rusch.
-\textit{PKCS \#5: Password-Based Cryptography Specification Version 2.1 (PBKDF2)}.
-RFC~8018, IETF, 2017. \url{https://www.rfc-editor.org/rfc/rfc8018}
+Kathleen Moriarty et al. \textit{PKCS \#5: Password-Based Cryptography Specification v2.1 (PBKDF2)}. RFC~8018, IETF, 2017.
 
 \bibitem{rfc6455}
-Ian Fette and Alexey Melnikov. \textit{The WebSocket Protocol}.
-RFC~6455, IETF, 2011. \url{https://www.rfc-editor.org/rfc/rfc6455}
+Ian Fette and Alexey Melnikov. \textit{The WebSocket Protocol}. RFC~6455, IETF, 2011.
 
 \bibitem{rfc8825}
-Harald Alvestrand. \textit{Overview: Real-Time Protocols for Browser-Based Applications (WebRTC)}.
-RFC~8825, IETF, 2021. \url{https://www.rfc-editor.org/rfc/rfc8825}
+Harald Alvestrand. \textit{Overview: Real-Time Protocols for Browser-Based Applications (WebRTC)}. RFC~8825, IETF, 2021.
 
 \bibitem{sqlite}
-SQLite Consortium. \textit{SQLite C/C++ Interface Specification}.
-\url{https://www.sqlite.org/cintro.html}
-
-\bibitem{openssl}
-OpenSSL Project. \textit{OpenSSL 3.x Library Documentation (libssl / libcrypto)}.
-\url{https://docs.openssl.org/}
-
-\bibitem{cjson}
-Dave Gamble et al. \textit{cJSON: Ultralightweight JSON parser in ANSI C}.
-\url{https://github.com/DaveGamble/cJSON}
+SQLite Consortium, OpenSSL Project, and cJSON. \textit{C/C++ API Documentation}:
+\url{https://www.sqlite.org/}, \url{https://docs.openssl.org/}, \url{https://github.com/DaveGamble/cJSON}.
 
 \end{thebibliography}}
-
-% =============================================================================
-\newpage
-\appendix
-\section{Building and Running the Program}
-The repository builds cleanly on Linux and macOS using \code{pkg-config} to locate OpenSSL
-and SQLite~3. On Ubuntu/Debian:
-\begin{lstlisting}[style=wire]
-sudo apt install build-essential pkg-config libssl-dev libsqlite3-dev python3
-make                          # builds server/server, client/client, tools/rawclient
-make test                     # runs all 14 automated test suites (239 checks)
-
-# Start server (plaintext, or add -C cert.pem -K key.pem for TLS 1.2+)
-./server/server -p 3000 -w 8 -q 256 -l server.log -D teamflow.db -f storage
-
-# Start native C11 terminal client (in one or more terminals)
-./client/client 127.0.0.1 3000
-./client/client --tls --ca cert.pem 127.0.0.1 3000
-\end{lstlisting}
-
-Table~\ref{tab:cli} summarizes the main interactive CLI commands; the full live presentation
-route is documented in \code{docs/demo/DEMO-SCRIPT.md}, and the exhaustive per-field protocol
-reference is available in \code{docs/spec/TeamFlow-Protocol-Spec.pdf}.
-
-\begin{table}[htbp]
-  \centering
-  \small
-  \begin{tabularx}{\textwidth}{@{}L{3.1cm}Y@{}}
-    \toprule
-    \textbf{Category} & \textbf{Example CLI commands} \\
-    \midrule
-    Session & \code{ping}, \code{register alice alicepass1}, \code{login alice alicepass1}, \code{logout}, \code{quit} \\
-    Projects \& Invites & \code{newproject TeamFlow}, \code{projects}, \code{members 1}, \code{invite 1 2}, \code{invites}, \code{accept 1}, \code{decline 1} \\
-    Tasks \& Gantt & \code{newtask 1 2026-12-01 2026-12-10 2 Build TLS}, \code{tasks 1}, \code{status 1 IN\_PROGRESS}, \code{edit 1 New title}, \code{gantt 1}, \code{gantt off} \\
-    Chat, Comments, DM & \code{chat 1 Hello!}, \code{history 1 0}, \code{comment 1 Verified}, \code{comments 1}, \code{dm 2 Private note}, \code{dmhistory 2 0} \\
-    File Socket & \code{upload 1 /tmp/spec.pdf}, \code{download 1 /tmp/out.pdf}, \code{transfer 1}, \code{cancelupload 1} \\
-    Calls & \code{call 1}, \code{joincall 1}, \code{leavecall 1}, \code{endcall 1}, \code{activecall 1} \\
-    \bottomrule
-  \end{tabularx}
-  \caption{Interactive commands of the native C11 terminal client (\code{client/cli.c}).}
-  \label{tab:cli}
-\end{table}
-
-% =============================================================================
-\newpage
-\section{React Web Client and WebSocket Bridge}
-Because web browsers cannot open raw TCP sockets directly, TeamFlow includes a zero-dependency
-Python~3 bridge (\code{tools/call\_bridge.py}) that serves the Jira-inspired React workspace
-(\code{web/dist}, built once via \code{make web}) over HTTP/HTTPS and proxies RFC~6455
-WebSocket frames (\code{/ws}) verbatim to TeamFlow's 4-byte length-prefixed TCP/TLS protocol
-(Figure~\ref{fig:web}).
-
-\begin{lstlisting}[style=wire]
-make web                                                   # build web/dist once
-python3 tools/call_bridge.py --listen 0.0.0.0 --http-port 8080 \
-  --server-host 127.0.0.1 --server-port 3000 --log-file bridge.log
-# Add --tls --ca cert.pem for TLS to server, and --cert/--key for HTTPS/WSS browser UI
-\end{lstlisting}
-
-Each browser WebSocket connection opens its own dedicated backend TCP/TLS connection to
-\code{server/server}. As a result, all authorization, sprint carry-over, and validation rules
-remain strictly inside the C server, and browser file uploads/downloads run on true separate
-TCP/TLS file sockets (\code{FILE\#N}) without blocking the main session socket. The workspace
-provides: (1)~a Jira-style Sprint backlog list with inline 5-stage status transitions and
-one-click \textbf{Complete Sprint}; (2)~a Task Detail Drawer showing comments and
-\code{GET\_TASK.files[]} attachments with client-side WebCrypto SHA-256 verification; (3)~an
-interactive Gantt timeline; (4)~left/right-aligned Group Chat and private 1-to-1 DMs;
-(5)~glare-free P2P mesh WebRTC video calls (with both real webcam/mic and an animated
-\emph{Synthetic Test Camera} for single-laptop demos); and (6)~a collapsible \textbf{Live Wire
-Protocol Log} drawer displaying unaltered \code{[SEND]}/\code{[RECV]} frames with exact UTF-8
-byte lengths.
-
-\begin{figure}[htbp]
-  \centering
-  \resizebox{0.96\textwidth}{!}{\begin{tikzpicture}[
-    font=\sffamily\scriptsize,
-    panel/.style={draw=boxstroke, fill=white, rounded corners=2pt, line width=0.75pt, align=center, inner sep=5pt},
-    mod/.style={draw=boxstroke, fill=boxfill, rounded corners=2pt, line width=0.65pt, align=center, inner sep=4pt, minimum width=2.4cm},
-    arr/.style={{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, draw=boxstroke, line width=0.75pt}
-  ]
-    % Browser box
-    \node[mod] (ui)   at (0, 2.0) {\textbf{Jira Workspace}\\Sprints, Tasks, Gantt\\Chat, DM, Calls};
-    \node[mod] (log)  at (0, 0.5) {\textbf{Wire Log Drawer}\\Live unaltered \code{[SEND]}\\and \code{[RECV]} frames};
-    \node[mod] (main) at (3.6, 2.0) {\textbf{\code{teamflowClient.js}}\\Main \code{/ws} + Auto\\Re-\code{LOGIN} \& Resync};
-    \node[mod] (ft)   at (3.6, 0.5) {\textbf{\code{fileTransfer.js}}\\Dedicated \code{/ws} per\\Upload / Download};
-    \begin{pgfonlayer}{background}
-      \node[panel, dashed, fit=(ui)(log)(main)(ft), inner sep=8pt,
-            label={[font=\sffamily\bfseries\footnotesize]above:Browser React SPA (\code{web/}, Chrome / Edge)}] {};
-    \end{pgfonlayer}
-
-    % Bridge
-    \node[panel, fill=accentfill, minimum width=2.9cm, minimum height=2.55cm] (br) at (8.3, 1.25)
-      {\textbf{Python~3 Bridge}\\\code{call\_bridge.py}\\Static SPA + \code{/health}\\RFC~6455 WS/WSS\\$\updownarrow$\\4B+JSON TCP/TLS\\\code{--log-file} redacted};
-
-    % Server
-    \node[panel, fill=boxfill, minimum width=2.8cm, minimum height=2.55cm] (sv) at (13.4, 1.25)
-      {\textbf{TeamFlow Server}\\\code{server/server}\\Main Socket (\code{CONN\_MAIN})\\File Socket (\code{CONN\_UPLOAD}\\or \code{CONN\_DOWNLOAD})};
-
-    \draw[arr] (ui.east) -- (main.west);
-    \draw[arr] (ui.south) -- (log.north);
-    \draw[arr] (log.east) -- (ft.west);
-    \draw[arr] (main.east) -- node[above, fill=white, inner sep=1.2pt]{Main WS} (br.west |- main.east);
-    \draw[arr] (ft.east) -- node[below, fill=white, inner sep=1.2pt]{File WS} (br.west |- ft.east);
-    \draw[arr] (br.east |- main.east) -- node[above, fill=white, inner sep=1.2pt]{Main TCP/TLS} (sv.west |- main.east);
-    \draw[arr] (br.east |- ft.east) -- node[below, fill=white, inner sep=1.2pt]{File TCP/TLS} (sv.west |- ft.east);
-  \end{tikzpicture}}
-  \caption{Browser React SPA and 1-to-1 WebSocket-to-TCP/TLS bridge architecture
-  (\code{tools/call\_bridge.py}, \code{web/src/lib/}).}
-  \label{fig:web}
-\end{figure}
 
 \end{document}
